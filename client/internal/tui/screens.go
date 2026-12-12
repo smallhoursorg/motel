@@ -558,7 +558,7 @@ func (u *UI) help() string {
 	return "KEYS OF THE SCREEN BELOW\n" + keyHelp(below) + `
 
 VIEWS (type after :)
- apps                         every app you may view
+ apps                         every app you may view; from anywhere, back to it
  status <app>                 one app's overview (also: app <app>)
  deploys <app> [<version>]    one app's deploys, or one record
  whoami                       who you are here (also: me)
@@ -570,6 +570,7 @@ VIEWS (type after :)
  metrics                      the box's numbers, drawn; t another window (viewers of the box)
  logs <app>                   one app's own lines, followed (a logs grant on it)
  help                         this
+whoami, box, backups, alerts, rules and metrics with no app take each other's place, and help's: esc goes back to the screen the first was typed over.
 
 MARKS   ✖ broken now   ▲ look   ⟳ deploying   ? cannot tell   · nothing to show
 AGE     how old each answer is; "stale" until it is read again after the machine slept, and on a row after three missed reads

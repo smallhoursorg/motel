@@ -18,7 +18,7 @@ KEYS OF THE SCREEN BELOW
  q                   quit
 
 VIEWS (type after :)
- apps                         every app you may view
+ apps                         every app you may view; from anywhere, back to it
  status <app>                 one app's overview (also: app <app>)
  deploys <app> [<version>]    one app's deploys, or one record
  whoami                       who you are here (also: me)
