@@ -374,7 +374,9 @@ git not ignoring it by its exclude rules (`.gitignore` files,
 `.git/info/exclude`, `core.excludesFile`). So a box not yet committed is
 a box, and one whose `Caddyfile` is deleted in the working tree is not;
 a directory that holds a repository of its own, or a submodule, is a
-box when it has a regular `Caddyfile`; and a box git tracks that an
+box when it has a regular `Caddyfile`, though inside it git finds that
+repository, not this one, so the box is named only from the top (when
+it is the one box there) or with `--box`; and a box git tracks that an
 ignore rule also matches is no box. The list is the client's own:
 `signer add`, `bin/check` and `bin/secrets` start from what git tracks
 or would add (`git ls-files`), so theirs may differ, by a box in another
@@ -421,6 +423,7 @@ Accepted, for the box repository's list of boxes:
 |---|---|---|---|---|---|---|
 | A repository whose boxes cannot be read (its top level cannot be read, mode 0711 say, or `git check-ignore` fails, on a `core.excludesFile` that names a directory say) stops the lookup, naming the error: every command whose key would be git's ssh `user.signingkey`, `motel key` among them, is refused, even with `--box` given, and a command with no box named says the boxes could not be listed rather than "name the box" | 2 | 3 | 1 | 6 | 1 (take it for no box repository), risk 1 | accepted: taking it for none would pick another key without a word under that one fault; refused and named, and `--box` for the box and `--key` for the key pass by it |
 | A box git tracks that an ignore rule also matches (`git add -f`, or a rule added after) is no box, where `git ls-files` and so `signer add` and `bin/check` keep it: a command run in it refuses, naming it as a directory git ignores; with `--box` given, git's `user.signingkey` is not taken there, and the key is the next in the order, which `motel key` names | 2 | 5 | 1 | 10 | 3 (git's index, which `check-ignore` reads without `--no-index`, is what leads git to fetch a missing object and run the repository's transport; and on a submodule it fails) | accepted: the owner's choice of 2026-12-12, to read no index; refused and named, and `--box` passes by it |
+| Inside a box that is a repository of its own or a submodule, git finds that repository, whose top holds a bare `Caddyfile` and no box, so a command there says "name the box", though the refusal at the top said to run inside the box's directory | 2 | 5 | 1 | 10 | 2 (from a top whose own directory is named as a host, look at the repository above it: a second rev-parse, and a second repository's exclude rules) | accepted: refused and named, and `--box` passes by it |
 | An exclude file that is a pipe (a `.gitignore`, `.git/info/exclude`, or what `core.excludesFile` names), or a file system so slow that git takes 5 seconds to read the exclude files, stops the lookup at the deadline, saying git did not answer in time | 2 | 5 | 1 | 10 | 3 (the exclude files read by the client itself, a second reading of git's rules) | accepted: refused and named, and `--box` for the box and `--key` for the key pass by it |
 | With `GIT_LITERAL_PATHSPECS`, `GIT_GLOB_PATHSPECS`, `GIT_NOGLOB_PATHSPECS` or `GIT_ICASE_PATHSPECS` set to 1 in the environment, `git check-ignore` refuses every path ("pathspec magic not supported by this command") and the lookup stops, with git's words | 2 | 5 | 1 | 10 | 2 (an environment for the one call, a new field of `local.Cmd`), risk 1 | accepted: refused and named, and `--box` for the box and `--key` for the key pass by it |
 
