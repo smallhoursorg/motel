@@ -83,7 +83,7 @@ func (u *UI) run(text string) {
 	case "q", "quit":
 		u.App.Stop()
 	case "apps":
-		u.open(model.View{Screen: model.ScreenApps})
+		u.home()
 	case "status", "app", "deploys":
 		a, ok := app()
 		if !ok {
@@ -106,6 +106,9 @@ func (u *UI) run(text string) {
 			if !u.S.BoxViewer() {
 				say(own("the box's metrics are for a viewer of the box; :metrics <app> draws an app's"))
 				return
+			}
+			if u.top().Screen != model.ScreenBoxMetrics {
+				u.cutBoxWide()
 			}
 			u.openBoxMetrics()
 			return
@@ -147,32 +150,32 @@ func (u *UI) run(text string) {
 		}
 		u.openLogs(a)
 	case "whoami", "me":
-		u.open(model.View{Screen: model.ScreenMe})
+		u.openBoxWide(model.View{Screen: model.ScreenMe})
 	case "box":
 		if !u.S.BoxViewer() {
 			say(own("the box screen is for a viewer of the box; :me lists what you hold here"))
 			return
 		}
-		u.open(model.View{Screen: model.ScreenBox})
+		u.openBoxWide(model.View{Screen: model.ScreenBox})
 	case "backups":
 		if !u.S.BoxViewer() {
 			say(own("the backups screen is for a viewer of the box; :me lists what you hold here"))
 			return
 		}
-		u.open(model.View{Screen: model.ScreenBackups})
+		u.openBoxWide(model.View{Screen: model.ScreenBackups})
 	case "alerts":
 		if !u.S.BoxViewer() {
 			say(own("the alerts screen is for a viewer of the box; :me lists what you hold here"))
 			return
 		}
-		u.open(model.View{Screen: model.ScreenAlerts})
+		u.openBoxWide(model.View{Screen: model.ScreenAlerts})
 	case "rules":
 		if len(w) == 1 {
 			if !u.S.BoxViewer() {
 				say(own("the box's rules are for a viewer of the box; :rules <app> lists an app's"))
 				return
 			}
-			u.open(model.View{Screen: model.ScreenRules})
+			u.openBoxWide(model.View{Screen: model.ScreenRules})
 			return
 		}
 		a, ok := app()
