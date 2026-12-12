@@ -143,13 +143,14 @@ func BoxRepo(ctx context.Context, run Runner, dir string) (repo Repo, ok bool, e
 	// git is asked of these Caddyfiles alone, so that it walks no
 	// other directory: a git repository may be a home directory, or
 	// hold build trees nothing ignores, and every command that finds a
-	// box or a key here asks.
+	// box or a key here asks. A file, or a link, holds no Caddyfile git
+	// lists, and would only lengthen git's command line.
 	var candidates []string
 	for _, e := range entries {
 		// A box's main name has a dot; a directory without one (docs,
 		// packaging) is the repository's, not a box's, whatever it
 		// holds.
-		if name := e.Name(); IsHostname(name) && strings.Contains(name, ".") {
+		if name := e.Name(); e.IsDir() && IsHostname(name) && strings.Contains(name, ".") {
 			candidates = append(candidates, name+"/Caddyfile")
 		}
 	}

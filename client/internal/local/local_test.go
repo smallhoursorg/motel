@@ -175,17 +175,21 @@ func TestBoxRepoListingFails(t *testing.T) {
 }
 
 // git is asked of each dotted directory's Caddyfile at the top and of
-// nothing else, so it walks no other directory; with no such
-// directory it is not asked at all.
+// nothing else, so it walks no other directory: not a file's, nor a
+// link's, which git does not follow. With no such directory it is not
+// asked at all.
 func TestBoxRepoAsksOfTheCandidates(t *testing.T) {
 	top := realTemp(t)
 	var asked []string
 	g := gitTop{top: top, tracked: files(t, top, "a.example.com/Caddyfile", "docs/Caddyfile", "build/x/y/z"), asked: &asked}
 	files(t, top, "b.example.com/apps/x", "notes.example.com.txt")
+	if err := os.Symlink("b.example.com", filepath.Join(top, "c.example.com")); err != nil {
+		t.Fatal(err)
+	}
 	if _, ok, err := BoxRepo(context.Background(), g, top); !ok || err != nil {
 		t.Fatalf("BoxRepo: %v, %v", ok, err)
 	}
-	want := "ls-files --cached --others --exclude-standard -- a.example.com/Caddyfile b.example.com/Caddyfile notes.example.com.txt/Caddyfile"
+	want := "ls-files --cached --others --exclude-standard -- a.example.com/Caddyfile b.example.com/Caddyfile"
 	if !slices.Equal(asked, []string{want}) {
 		t.Errorf("git asked %q, want %q", asked, want)
 	}
@@ -194,9 +198,6 @@ func TestBoxRepoAsksOfTheCandidates(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.RemoveAll(filepath.Join(top, "b.example.com")); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Remove(filepath.Join(top, "notes.example.com.txt")); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok, err := BoxRepo(context.Background(), g, top); ok || err != nil || asked != nil {

@@ -370,12 +370,20 @@ of `MOTEL_URL`, or the box repository the shell is in (inside
 `<host>/Caddyfile` at the repository's top among the files git tracks or
 would add, as `bin/check` and `signer add` list them: a directory git
 ignores is no box, one not yet committed is, and one whose Caddyfile is
-deleted in the working tree is not. Where git cannot list them, the
-command says so and stops (exit 2) rather than guess, both here and
-where the key would be git's `user.signingkey` (below). `--box` and `MOTEL_BOX`
+deleted in the working tree is not. Where they cannot be listed (git
+fails, or the repository's top cannot be read), the command says so and
+stops (exit 2) rather than guess, both here and where the key would be
+git's `user.signingkey` (below). `--box` and `MOTEL_BOX`
 take the host name, and `:port` when it is not 443 (digits alone, read
 as a number from 1 to 65535, so `:08443` is `:8443` here and in a URL);
 the token is for the host, as with an app URL that names a port.
+
+Accepted, for the box repository's list of boxes:
+
+| Residual | S | O | D | Score | Size of a fix | Outcome |
+|---|---|---|---|---|---|---|
+| A repository whose top level git finds and the client cannot read (mode 0711, say) stops the lookup, naming the error, where the old reading took it for no box repository: in it, every command whose key would be git's ssh `user.signingkey`, `motel key` among them, is refused rather than signing with `~/.ssh/id_ed25519`, and a command with no box named says the boxes could not be listed rather than "name the box" | 2 | 3 | 1 | 6 | 1 (take it for no box repository again), risk 1 | accepted: going back would pick another key without a word under that one fault; refused and named, and `--box` and `--key` pass by it |
+| A repository with so many dotted directories at its top that their `<dir>/Caddyfile` pathspecs pass the system's limit on a command line fails to list them (`argument list too long`), and the lookup stops as above | 2 | 5 | 1 | 10 | 2 (pathspecs in batches, or none past a count), risk 2 | accepted: refused and named, and `--box` and `--key` pass by it |
 
 **Which credential:** a token the person's own ssh key signs when
 `--key` names the key. Otherwise `MOTEL_TOKEN`, sent as `Bearer`, when it
