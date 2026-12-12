@@ -312,7 +312,11 @@ type fakeRun struct {
 }
 
 func (f *fakeRun) Output(_ context.Context, c local.Cmd) ([]byte, error) {
-	switch {
+	switch args := strings.Join(c.Args, " "); {
+	case c.Name == "git" && args != "rev-parse --show-toplevel" && args != "config --get gpg.format" && args != "config --get user.signingkey":
+		// As local's TestBoxRepoAsksGitOnlyTheTop: what else git would
+		// be asked can run programs a repository's config names.
+		panic("the key lookup asked git " + args)
 	case c.Name == "git" && c.Args[0] == "rev-parse":
 		if f.top == "" {
 			return nil, errors.New("not a git repository")

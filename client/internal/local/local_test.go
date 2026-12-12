@@ -62,6 +62,45 @@ func TestBoxRepoNeedsADot(t *testing.T) {
 	}
 }
 
+// asked records every program run through it, answering rev-parse with
+// top.
+type asked struct {
+	top  string
+	runs []string
+}
+
+func (a *asked) Output(_ context.Context, c Cmd) ([]byte, error) {
+	a.runs = append(a.runs, c.Name+" "+strings.Join(c.Args, " "))
+	if c.Name == "git" && c.Args[0] == "rev-parse" {
+		return []byte(a.top + "\n"), nil
+	}
+	return nil, errors.New("exit status 1")
+}
+
+// BoxRepo asks git for the top level alone and reads the boxes from
+// the directory: what git lists runs programs a repository's config
+// names (the accepted row on what a box is, in the README's "Accepted,
+// for `signer add`").
+func TestBoxRepoAsksGitOnlyTheTop(t *testing.T) {
+	top, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(top, "deploy.example.com"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(top, "deploy.example.com", "Caddyfile"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run := &asked{top: top}
+	if _, ok := BoxRepo(context.Background(), run, top); !ok {
+		t.Fatal("no box repository")
+	}
+	if want := []string{"git rev-parse --show-toplevel"}; !slices.Equal(run.runs, want) {
+		t.Fatalf("BoxRepo ran %q, want %q alone", run.runs, want)
+	}
+}
+
 // A program that leaves a child holding its stdout cannot hang the
 // client past waitDelay.
 func TestExecDoesNotWaitForAChildLeftBehind(t *testing.T) {
