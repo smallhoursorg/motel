@@ -113,24 +113,40 @@ func (Exec) Output(ctx context.Context, c Cmd) ([]byte, error) {
 
 // Repo is the box repository a directory is in: git's top level, the
 // boxes at its top (a box is <host>/Caddyfile there, the layout
-// examples/box sets up and bin/apply reads, among the files BoxFiles
-// lists), and the box whose directory the given directory is inside,
-// if any. Unlisted are the directories at the top named as a box's
-// whose Caddyfile git does not list (ignored, behind a link, another
-// repository's), so a refusal can say why no box is there.
+// examples/box sets up and bin/apply reads), and the box whose
+// directory the given directory is inside, if any. NotBoxes are the
+// directories at the top named as a box's, holding a regular
+// Caddyfile, that are no box: git ignores them, or they are links. A
+// refusal names them, so a person who meant one sees why it is not.
 type Repo struct {
 	Top      string
 	Boxes    []string
 	Here     string
-	Unlisted []string
+	NotBoxes []string
 }
+
+// ignoreDeadline bounds the git that says which boxes it ignores: git
+// opens every exclude file it reads, and one that is a FIFO (a
+// .gitignore, or what core.excludesFile names) holds it for ever.
+// Asked of 5,000 directories it answers in under 20 ms; the rest is
+// for a cold or network file system. A hung git costs a command this
+// long before it refuses.
+var ignoreDeadline = 5 * time.Second
 
 // BoxRepo finds the box repository dir is in. ok is false outside a
 // git repository, when git is not installed, and in a repository with
-// no box at its top, whose Unlisted may still be set: only a box
+// no box at its top, whose NotBoxes may still be set: only a box
 // repository says anything about which box, or which key, a command
-// means. err is a repository whose boxes could not be listed, which may
+// means. err is a repository whose boxes could not be read, which may
 // be a box repository or not.
+//
+// A box is a directory at the top, not a link, named as a host with a
+// dot, holding a regular Caddyfile (or a link to one), that git does
+// not ignore. The working tree is read, and git is asked only which of
+// those it ignores, by its exclude rules alone: it reads no index and
+// no object, so nothing a repository holds, an unpacked archive's own
+// .git among them, makes it fetch one, and so run a program the
+// repository's config names.
 func BoxRepo(ctx context.Context, run Runner, dir string) (repo Repo, ok bool, err error) {
 	out, err := run.Output(ctx, Cmd{Name: "git", Args: []string{"rev-parse", "--show-toplevel"}, Dir: dir})
 	if err != nil {
@@ -144,46 +160,39 @@ func BoxRepo(ctx context.Context, run Runner, dir string) (repo Repo, ok bool, e
 	if err != nil {
 		return Repo{}, false, err
 	}
-	// git is asked of these Caddyfiles alone, so that it walks no
-	// other directory: a git repository may be a home directory, or
-	// hold build trees nothing ignores, and every command that finds a
-	// box or a key here asks. A file, or a link, holds no Caddyfile git
-	// lists, and would only lengthen git's command line.
+	repo = Repo{Top: top}
 	var candidates []string
 	for _, e := range entries {
-		if e.IsDir() && hostDir(e.Name()) {
-			candidates = append(candidates, e.Name()+"/Caddyfile")
-		}
-	}
-	var files []string
-	if len(candidates) > 0 {
-		if files, err = BoxFiles(ctx, run, top, candidates...); err != nil {
-			return Repo{}, false, err
-		}
-	}
-	repo = Repo{Top: top}
-	for _, f := range files {
-		// git's environment can widen a pathspec (GIT_ICASE_PATHSPECS).
-		if !slices.Contains(candidates, f) {
+		name := e.Name()
+		if !hostDir(name) || !regular(filepath.Join(top, name, "Caddyfile")) {
 			continue
 		}
-		// One tracked but deleted here is on its way out, as bin/check
-		// and signer add read it.
-		if regular(filepath.Join(top, f)) {
-			repo.Boxes = append(repo.Boxes, strings.TrimSuffix(f, "/Caddyfile"))
+		// What holds a Caddyfile and is no directory is a link to one:
+		// passed over before git is asked, which refuses a path beyond
+		// a link, the whole question with it.
+		if !e.IsDir() {
+			repo.NotBoxes = append(repo.NotBoxes, name)
+			continue
+		}
+		candidates = append(candidates, name)
+	}
+	ignored, err := ignoredOf(ctx, run, dir, top, candidates)
+	if err != nil {
+		return Repo{}, false, err
+	}
+	for _, name := range candidates {
+		if ignored[name] {
+			repo.NotBoxes = append(repo.NotBoxes, name)
+		} else {
+			// In ReadDir's order, by name, as a person reads a list of
+			// hosts.
+			repo.Boxes = append(repo.Boxes, name)
 		}
 	}
-	for _, e := range entries {
-		if name := e.Name(); hostDir(name) && !slices.Contains(repo.Boxes, name) && regular(filepath.Join(top, name, "Caddyfile")) {
-			repo.Unlisted = append(repo.Unlisted, name)
-		}
-	}
+	slices.Sort(repo.NotBoxes)
 	if len(repo.Boxes) == 0 {
-		return Repo{Top: top, Unlisted: repo.Unlisted}, false, nil
+		return Repo{Top: top, NotBoxes: repo.NotBoxes}, false, nil
 	}
-	// By name, as a person reads a list of hosts: git's order is the
-	// paths', which puts a.example.com.au before a.example.com.
-	slices.Sort(repo.Boxes)
 	// git names the top level by its real path; the directory may be
 	// reached through a link.
 	if real, err := filepath.EvalSymlinks(dir); err == nil {
@@ -198,6 +207,61 @@ func BoxRepo(ctx context.Context, run Runner, dir string) (repo Repo, ok bool, e
 		}
 	}
 	return repo, true, nil
+}
+
+// ignoredOf asks git which of names, directories at top, it ignores,
+// by each one's Caddyfile. --no-index: git reads only its exclude
+// files, no index (whose sparse entries and skip-worktree files lead
+// it to objects) and no object, and runs no core.fsmonitor. It is
+// asked in dir, where rev-parse found the repository, of absolute
+// paths, so a core.worktree elsewhere is answered by the same
+// repository. git is not run when there is nothing to ask.
+func ignoredOf(ctx context.Context, run Runner, dir, top string, names []string) (map[string]bool, error) {
+	if len(names) == 0 {
+		return nil, nil
+	}
+	asked := make(map[string]string, len(names))
+	var in bytes.Buffer
+	for _, name := range names {
+		p := filepath.Join(top, name, "Caddyfile")
+		asked[p] = name
+		in.WriteString(p + "\x00")
+	}
+	dctx, cancel := context.WithTimeout(ctx, ignoreDeadline)
+	defer cancel()
+	var said bytes.Buffer
+	out, err := run.Output(dctx, Cmd{Name: "git", Args: []string{"check-ignore", "-z", "--stdin", "--no-index"}, Dir: dir, Stdin: in.Bytes(), Stderr: &said})
+	if err != nil && ctx.Err() == nil && errors.Is(dctx.Err(), context.DeadlineExceeded) {
+		return nil, fmt.Errorf("git check-ignore did not say within %s which directories git ignores", ignoreDeadline)
+	}
+	// 0 is some ignored, each one's path ended by a NUL; 1 is none. Any
+	// other end, a signal's among them, says nothing of which. An
+	// *exec.ExitError, or a test Runner's.
+	var exit interface{ ExitCode() int }
+	none := errors.As(err, &exit) && exit.ExitCode() == 1
+	if err != nil && !none {
+		if words := strings.TrimSpace(said.String()); words != "" {
+			return nil, fmt.Errorf("git check-ignore: %w: %s", err, strings.ReplaceAll(words, "\n", "; "))
+		}
+		return nil, fmt.Errorf("git check-ignore: %w", err)
+	}
+	if none && len(out) == 0 {
+		return nil, nil
+	}
+	odd := errors.New("git check-ignore's answer is not the paths it was asked of")
+	paths, ended := strings.CutSuffix(string(out), "\x00")
+	if none || !ended {
+		return nil, odd
+	}
+	ignored := map[string]bool{}
+	for _, p := range strings.Split(paths, "\x00") {
+		name, ok := asked[p]
+		if !ok {
+			return nil, odd
+		}
+		ignored[name] = true
+	}
+	return ignored, nil
 }
 
 // hostDir says whether a name at the top can be a box's: a box's main
@@ -221,19 +285,15 @@ var boxPath = regexp.MustCompile(`^[^/]+/Caddyfile$`)
 // listed still, for the caller to pass over. Even with
 // core.quotePath=false git quotes a name with a ", a \ or a control
 // character in it, and a quoted name is none of these: no host's name
-// has one. paths, when given, are the only files git is asked of. An
-// error is git's failure, with what git said, wrapping the Runner's.
+// has one. An error is git's failure, with what git said, wrapping the
+// Runner's.
 //
 // core.fsmonitor is off: ls-files runs the program it names, and the
 // repository's own config, which an unpacked archive can carry, may
 // name any.
-func BoxFiles(ctx context.Context, run Runner, top string, paths ...string) ([]string, error) {
-	args := []string{"-c", "core.fsmonitor=false", "-c", "core.quotePath=false", "ls-files", "--cached", "--others", "--exclude-standard"}
-	if len(paths) > 0 {
-		args = append(append(args, "--"), paths...)
-	}
+func BoxFiles(ctx context.Context, run Runner, top string) ([]string, error) {
 	var said bytes.Buffer
-	out, err := run.Output(ctx, Cmd{Name: "git", Args: args, Dir: top, Stderr: &said})
+	out, err := run.Output(ctx, Cmd{Name: "git", Args: []string{"-c", "core.fsmonitor=false", "-c", "core.quotePath=false", "ls-files", "--cached", "--others", "--exclude-standard"}, Dir: top, Stderr: &said})
 	if err != nil {
 		if words := strings.TrimSpace(said.String()); words != "" {
 			return nil, fmt.Errorf("git ls-files: %w: %s", err, strings.ReplaceAll(words, "\n", "; "))

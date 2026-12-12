@@ -367,30 +367,48 @@ exits 2.
 **Which box:** an app URL as `<app>`, else `--box`, `MOTEL_BOX`, the host
 of `MOTEL_URL`, or the box repository the shell is in (inside
 `<host>/`, or at its top when it holds one box). A box there is a
-`<host>/Caddyfile` at the repository's top: `<host>` a directory (not a
-link to one) named as a lowercase host name with a dot, its `Caddyfile`
-a regular file or a link to one, and git tracking it or about to
-(`git ls-files --cached --others --exclude-standard`, the listing
-`signer add` and `bin/check` start from, each holding it to its own
-rule). So a directory git ignores is no box, nor is a link to a
-directory, a repository of its own inside this one, or a submodule; one
-not yet committed is a box, and one whose `Caddyfile` is deleted in the
-working tree is not. A command that finds no box there, or more than
-one at the top, names each such `Caddyfile` git does not list. The key
-follows the same list: git's `user.signingkey` is taken only where the
-list holds a box. git runs no `core.fsmonitor` program for this listing,
-whatever the repository's config names.
+`<host>/Caddyfile` at the repository's top, read from the working tree:
+`<host>` a directory (a link to one is no box) named as a lowercase host
+name with a dot, its `Caddyfile` a regular file or a link to one, and
+git not ignoring it by its exclude rules (`.gitignore` files,
+`.git/info/exclude`, `core.excludesFile`). So a box not yet committed is
+a box, and one whose `Caddyfile` is deleted in the working tree is not;
+a directory that holds a repository of its own, or a submodule, is a
+box when it has a regular `Caddyfile`; and a box git tracks that an
+ignore rule also matches is no box. The list is the client's own:
+`signer add`, `bin/check` and `bin/secrets` start from what git tracks
+or would add (`git ls-files`), so theirs may differ, by a box in another
+repository or a submodule, which they pass over, and by one tracked and
+ignored, which they keep. A command that finds no box there, or more
+than one at the top, names each directory with a `Caddyfile` that is no
+box. The key follows the same list: git's `user.signingkey` is taken
+only where the list holds a box.
 
-Where git finds the repository and its boxes cannot then be listed
-(`git ls-files` fails, on a corrupt index say, or the top cannot be
-read), the command says so and stops (exit 2) rather than guess; so
-does the key lookup, when git signs with ssh and names a
-`user.signingkey`. `--box` (or `MOTEL_BOX`, `MOTEL_URL`) passes by it for
-the box, and `--key` (or `MOTEL_KEY`) for the key: with ssh signing set
-up, a command needs both. A git that refuses the repository itself (one
-another user owns, which `safe.directory` does not allow) is read as no
-repository, as it always was: no box from it, and the key is the next
-in the order.
+git is asked only which of those directories it ignores
+(`git check-ignore --no-index`), in the shell's directory. It reads no
+index and no object, so nothing in the repository makes it fetch one,
+and it runs no program the repository's config names (`core.fsmonitor`,
+a remote's `uploadpack`, `core.sshCommand`, an `ext::` URL): the
+repository may be an unpacked archive with its own `.git`. It is not run
+at all when no directory is a candidate. It has 5 seconds to answer: an
+exclude file that is a pipe holds git for ever, and git answers for
+5,000 directories in under 20 ms.
+
+Where git finds the repository and cannot then say which boxes it
+ignores (`git check-ignore` fails, on a `core.excludesFile` that names
+a directory say, ends other than with 0 or 1, answers with what it was
+not asked, or passes the 5 seconds), or the top cannot be read, the
+command says so and stops (exit 2) rather than guess; so does the key
+lookup, when git signs with ssh and names a `user.signingkey`. An interrupt
+(ctrl-c) is an interrupt, exit 130. `--box`, `MOTEL_BOX`, `MOTEL_URL` or
+an app URL passes by it for the box, and `--key`, `MOTEL_KEY` or
+`MOTEL_TOKEN` (where the command takes a deploy token) for the key: with
+ssh signing set up, a command needs one of each. A git that refuses the
+repository itself (one another user owns, which `safe.directory` does
+not allow) is read as no repository: no box from it, and the key is the
+next in the order. With `core.worktree` in the repository's config, the
+top is the directory it names, as git says, and the shell's directory,
+outside it, is in no box.
 
 `--box` and `MOTEL_BOX` take the host name, and `:port` when it is not
 443 (digits alone, read as a number from 1 to 65535, so `:08443` is
@@ -401,8 +419,10 @@ Accepted, for the box repository's list of boxes:
 
 | Residual | S | O | D | Score | Size of a fix | Outcome |
 |---|---|---|---|---|---|---|
-| A repository whose boxes cannot be listed (its top level cannot be read, mode 0711 say, or `git ls-files` fails, on a corrupt index say) stops the lookup, naming the error, where the old reading took it for no box repository: there every command whose key would be git's ssh `user.signingkey`, `motel key` among them, is refused, even with `--box` given, where the old reading signed with git's key or the next in the order; and a command with no box named says the boxes could not be listed rather than "name the box" | 2 | 3 | 1 | 6 | 1 (take it for no box repository again), risk 1 | accepted: going back would pick a key without a word under that one fault; refused and named, and `--box` for the box and `--key` for the key pass by it |
-| A repository with so many dotted directories at its top that their `<dir>/Caddyfile` pathspecs pass the system's limit on a command line fails to list them (`argument list too long`), and the lookup stops as above | 2 | 5 | 1 | 10 | 2 (pathspecs in batches, or none past a count), risk 2 | accepted: refused and named, and `--box` for the box and `--key` for the key pass by it |
+| A repository whose boxes cannot be read (its top level cannot be read, mode 0711 say, or `git check-ignore` fails, on a `core.excludesFile` that names a directory say) stops the lookup, naming the error: every command whose key would be git's ssh `user.signingkey`, `motel key` among them, is refused, even with `--box` given, and a command with no box named says the boxes could not be listed rather than "name the box" | 2 | 3 | 1 | 6 | 1 (take it for no box repository), risk 1 | accepted: taking it for none would pick another key without a word under that one fault; refused and named, and `--box` for the box and `--key` for the key pass by it |
+| A box git tracks that an ignore rule also matches (`git add -f`, or a rule added after) is no box, where `git ls-files` and so `signer add` and `bin/check` keep it: a command run in it refuses, naming it as a directory git ignores; with `--box` given, git's `user.signingkey` is not taken there, and the key is the next in the order, which `motel key` names | 2 | 5 | 1 | 10 | 3 (git's index, which `check-ignore` reads without `--no-index`, is what leads git to fetch a missing object and run the repository's transport; and on a submodule it fails) | accepted: the owner's choice of 2026-12-12, to read no index; refused and named, and `--box` passes by it |
+| An exclude file that is a pipe (a `.gitignore`, `.git/info/exclude`, or what `core.excludesFile` names), or a file system so slow that git takes 5 seconds to read the exclude files, stops the lookup at the deadline, saying git did not answer in time | 2 | 5 | 1 | 10 | 3 (the exclude files read by the client itself, a second reading of git's rules) | accepted: refused and named, and `--box` for the box and `--key` for the key pass by it |
+| With `GIT_LITERAL_PATHSPECS`, `GIT_GLOB_PATHSPECS`, `GIT_NOGLOB_PATHSPECS` or `GIT_ICASE_PATHSPECS` set to 1 in the environment, `git check-ignore` refuses every path ("pathspec magic not supported by this command") and the lookup stops, with git's words | 2 | 5 | 1 | 10 | 2 (an environment for the one call, a new field of `local.Cmd`), risk 1 | accepted: refused and named, and `--box` for the box and `--key` for the key pass by it |
 
 **Which credential:** a token the person's own ssh key signs when
 `--key` names the key. Otherwise `MOTEL_TOKEN`, sent as `Bearer`, when it

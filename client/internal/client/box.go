@@ -101,9 +101,9 @@ type BoxLookup struct {
 // ResolveBox finds the box a command asks: an app URL as <app>, then
 // --box, then MOTEL_BOX, then the host of MOTEL_URL, then the box
 // repository's directory: the box whose directory the shell is in, or
-// the only box of the repository at its top, among the files git
-// tracks or would add (local.BoxFiles). No file of named boxes
-// exists: a box's name is short, and a file once written is one-way.
+// the only box of the repository at its top (local.BoxRepo). No file
+// of named boxes exists: a box's name is short, and a file once
+// written is one-way.
 func ResolveBox(ctx context.Context, l BoxLookup) (Box, error) {
 	if l.FromApp != nil {
 		return *l.FromApp, nil
@@ -122,11 +122,11 @@ func ResolveBox(ctx context.Context, l BoxLookup) (Box, error) {
 	if err != nil {
 		return Box{}, usagef("this repository's boxes could not be listed (%s): name the box with --box or MOTEL_BOX", err.Error())
 	}
-	// A Caddyfile git does not list is no box; a refusal says so, where
-	// the person may have meant one.
-	var unlisted string
-	if len(repo.Unlisted) > 0 {
-		unlisted = "; git does not list " + strings.Join(repo.Unlisted, "/Caddyfile, ") + "/Caddyfile (ignored, behind a link, or another repository's), so no box is there"
+	// A Caddyfile git ignores, or behind a link, is no box; a refusal
+	// says so, where the person may have meant one.
+	var notBoxes string
+	if len(repo.NotBoxes) > 0 {
+		notBoxes = "; no box is at " + strings.Join(repo.NotBoxes, "/Caddyfile, ") + "/Caddyfile (git ignores it, or its directory is a link)"
 	}
 	if ok {
 		switch {
@@ -135,10 +135,10 @@ func ResolveBox(ctx context.Context, l BoxLookup) (Box, error) {
 		case len(repo.Boxes) == 1 && repo.AtTop(l.Dir):
 			return Box{Host: repo.Boxes[0]}, nil
 		case len(repo.Boxes) > 1 && repo.AtTop(l.Dir):
-			return Box{}, usagef("this repository has %d boxes (%s): name one with --box, or run inside its directory%s", len(repo.Boxes), strings.Join(repo.Boxes, ", "), unlisted)
+			return Box{}, usagef("this repository has %d boxes (%s): name one with --box, or run inside its directory%s", len(repo.Boxes), strings.Join(repo.Boxes, ", "), notBoxes)
 		}
 	}
-	return Box{}, usagef("name the box: --box deploy.example.com, MOTEL_BOX, or run inside the box repository%s", unlisted)
+	return Box{}, usagef("name the box: --box deploy.example.com, MOTEL_BOX, or run inside the box repository%s", notBoxes)
 }
 
 // bareBox is a box named by --box or MOTEL_BOX: its name alone.

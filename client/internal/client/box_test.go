@@ -2,20 +2,25 @@ package client
 
 import (
 	"context"
-	"errors"
 	"io"
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
+	"strconv"
 	"testing"
 
 	"github.com/smallhoursorg/motel/client/internal/local"
 )
 
+// exitStatus is a program's exit, as an *exec.ExitError gives it.
+type exitStatus int
+
+func (e exitStatus) Error() string { return "exit status " + strconv.Itoa(int(e)) }
+func (e exitStatus) ExitCode() int { return int(e) }
+
 // gitAt answers `git rev-parse --show-toplevel` with top, or as
-// outside a repository when top is empty, and lists each file
-// ls-files is asked of that is in top, as a file git tracks.
+// outside a repository when top is empty, and check-ignore as git does
+// in a repository that ignores nothing: exit status 1, and no path.
 type gitAt string
 
 func (g gitAt) Output(_ context.Context, c local.Cmd) ([]byte, error) {
@@ -23,20 +28,14 @@ func (g gitAt) Output(_ context.Context, c local.Cmd) ([]byte, error) {
 	case c.Name != "git" || g == "":
 	case slices.Contains(c.Args, "rev-parse"):
 		return []byte(string(g) + "\n"), nil
-	case slices.Contains(c.Args, "ls-files"):
-		var out strings.Builder
-		for _, p := range c.Args[slices.Index(c.Args, "--")+1:] {
-			if _, err := os.Stat(filepath.Join(string(g), p)); err == nil {
-				out.WriteString(p + "\n")
-			}
-		}
-		return []byte(out.String()), nil
+	case slices.Contains(c.Args, "check-ignore"):
+		return nil, exitStatus(1)
 	}
-	return nil, errors.New("exit status 128")
+	return nil, exitStatus(128)
 }
 
-// gitFailing is a repository at its string whose files git cannot
-// list.
+// gitFailing is a repository at its string where git cannot say which
+// files it ignores.
 type gitFailing string
 
 func (g gitFailing) Output(_ context.Context, c local.Cmd) ([]byte, error) {
@@ -44,9 +43,9 @@ func (g gitFailing) Output(_ context.Context, c local.Cmd) ([]byte, error) {
 		return []byte(string(g) + "\n"), nil
 	}
 	if c.Stderr != nil {
-		_, _ = io.WriteString(c.Stderr, "fatal: index file corrupt\n")
+		_, _ = io.WriteString(c.Stderr, "fatal: cannot use /home/x/ignore as an exclude file\n")
 	}
-	return nil, errors.New("exit status 128")
+	return nil, exitStatus(128)
 }
 
 func boxRepo(t *testing.T, boxes ...string) string {
@@ -79,11 +78,14 @@ func boxRepo(t *testing.T, boxes ...string) string {
 func TestResolveBox(t *testing.T) {
 	one := boxRepo(t, "deploy.example.com")
 	two := boxRepo(t, "a.example.com", "b.example.com")
-	// A Caddyfile git does not list: here behind a link, which git
-	// does not follow; ignored and another repository's read the same.
+	// A Caddyfile behind a link is no box, and is named, as one git
+	// ignores is (local's tests hold which is which).
 	linked := boxRepo(t)
-	if err := os.Symlink(filepath.Join(one, "deploy.example.com"), filepath.Join(linked, "link.example.com")); err != nil {
-		t.Fatal(err)
+	twoLinked := boxRepo(t, "a.example.com", "b.example.com")
+	for _, top := range []string{linked, twoLinked} {
+		if err := os.Symlink(filepath.Join(one, "deploy.example.com"), filepath.Join(top, "link.example.com")); err != nil {
+			t.Fatal(err)
+		}
 	}
 	fromApp := &Box{Host: "app.example.com", Port: "8443"}
 	all := map[string]string{"MOTEL_BOX": "env.example.com", "MOTEL_URL": "https://url.example.com/blog"}
@@ -103,8 +105,9 @@ func TestResolveBox(t *testing.T) {
 		{"not two at the top", BoxLookup{Dir: two, Run: gitAt(two)}, nil, "", "this repository has 2 boxes (a.example.com, b.example.com): name one with --box, or run inside its directory"},
 		{"not from elsewhere in the repository", BoxLookup{Dir: filepath.Join(one, "docs"), Run: gitAt(one)}, nil, "", "name the box: --box deploy.example.com, MOTEL_BOX, or run inside the box repository"},
 		{"nothing names one", BoxLookup{Dir: one, Run: gitAt("")}, nil, "", "name the box: --box deploy.example.com, MOTEL_BOX, or run inside the box repository"},
-		{"a Caddyfile git does not list is said", BoxLookup{Dir: linked, Run: gitAt(linked)}, nil, "", "name the box: --box deploy.example.com, MOTEL_BOX, or run inside the box repository; git does not list link.example.com/Caddyfile (ignored, behind a link, or another repository's), so no box is there"},
-		{"nor a repository git cannot list", BoxLookup{Dir: one, Run: gitFailing(one)}, nil, "", "this repository's boxes could not be listed (git ls-files: exit status 128: fatal: index file corrupt): name the box with --box or MOTEL_BOX"},
+		{"a Caddyfile that is no box is said", BoxLookup{Dir: linked, Run: gitAt(linked)}, nil, "", "name the box: --box deploy.example.com, MOTEL_BOX, or run inside the box repository; no box is at link.example.com/Caddyfile (git ignores it, or its directory is a link)"},
+		{"beside two boxes too", BoxLookup{Dir: twoLinked, Run: gitAt(twoLinked)}, nil, "", "this repository has 2 boxes (a.example.com, b.example.com): name one with --box, or run inside its directory; no box is at link.example.com/Caddyfile (git ignores it, or its directory is a link)"},
+		{"nor a repository git cannot read", BoxLookup{Dir: one, Run: gitFailing(one)}, nil, "", "this repository's boxes could not be listed (git check-ignore: exit status 128: fatal: cannot use /home/x/ignore as an exclude file): name the box with --box or MOTEL_BOX"},
 		{"which --box passes by", BoxLookup{Flag: "flag.example.com", Dir: one, Run: gitFailing(one)}, nil, "flag.example.com", ""},
 		{"--box takes a name, and :port alone", BoxLookup{Flag: "deploy.example.com/blog"}, nil, "", `--box "deploy.example.com/blog" is not a box's name: give its host name, deploy.example.com, and :port when it is not 443`},
 		{"MOTEL_URL is https", BoxLookup{}, map[string]string{"MOTEL_URL": "http://url.example.com/blog"}, "", `MOTEL_URL "http://url.example.com/blog" is not an https:// URL, e.g. https://deploy.example.com/blog`},
