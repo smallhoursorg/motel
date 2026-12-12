@@ -55,34 +55,41 @@ func screenRows(h *harness) (rows []drawnRow) {
 
 // drawnFrame is the screen's rows read from its cells, each where the
 // frame last laid out its widget: the crumb's row (the : line's while
-// it is open), the page under it, as tall as the frame leaves it, and
-// the footer. Tests find the crumb and the page through it, not by
-// counting rows from the top, so a row the frame gains above them
-// changes no test.
+// it is open) and the page under it, as tall as the frame leaves it.
+// Tests find the crumb and the page through it, not by counting rows
+// from the top, so a row the frame gains above them changes no test.
 type drawnFrame struct {
-	crumb, foot drawnRow
+	crumb drawnRow
 	// crumbY is the crumb's row on the screen.
 	crumbY int
 	page   []drawnRow
 }
 
 // frameRows reads the frame as drawnFrame says, the places from the
-// widgets' rectangles as tview set them in the last frame drawn: every
-// harness step ends with one.
+// widgets' rectangles as tview set them in the last frame drawn. It
+// fails the test when that frame was not laid out at the window's
+// size: below the smallest window none is, and a resize is laid out
+// only at the next frame, so the rectangles would name rows that hold
+// something else.
 func frameRows(h *harness) (f drawnFrame) {
+	h.t.Helper()
+	var w, hgt, foot int
 	done := make(chan struct{})
 	h.u.App.QueueUpdate(func() {
 		defer close(done)
-		w, _ := h.scr.Size()
+		w, hgt = h.scr.Size()
 		_, f.crumbY, _, _ = h.u.row2.GetRect()
 		_, top, _, rows := h.u.body.GetRect()
-		_, foot, _, _ := h.u.foot.GetRect()
-		f.crumb, f.foot = cellRow(h.scr, f.crumbY, 0, w), cellRow(h.scr, foot, 0, w)
+		_, foot, _, _ = h.u.foot.GetRect()
+		f.crumb = cellRow(h.scr, f.crumbY, 0, w)
 		for y := top; y < top+rows; y++ {
 			f.page = append(f.page, cellRow(h.scr, y, 0, w))
 		}
 	})
 	<-done
+	if w < minW || hgt < minH || foot != hgt-1 {
+		h.t.Fatalf("the frame is not laid out at this %dx%d window (its footer was laid out on row %d): it is laid out only at %dx%d or more, and after a resize only from the next frame drawn", w, hgt, foot, minW, minH)
+	}
 	return f
 }
 
