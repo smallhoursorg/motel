@@ -182,20 +182,24 @@ journal as well, and the log file is written as before:
 
 ```sh
 journalctl -t unattended-upgrade              # every run, the dry run included
-journalctl -t unattended-upgrade -p warning   # what needs a look: warnings and errors alone
+journalctl -t unattended-upgrade -p warning   # warnings and errors alone; a package kept back is neither
 ```
 
 A run that installed something lists the packages after `Packages
-that will be upgraded:` and ends `All upgrades installed`. A dry run
+that will be upgraded:` and says `All upgrades installed`. A dry run
 logs the same two lines after `Option --dry-run given, *not*
 performing real actions`, and installs nothing. A run that found
-nothing ends `No packages found that can be upgraded unattended and no
-pending auto-removals`. A run that stopped short or left a package
-out logs a warning, such as `SIGTERM received, will stop` or `Package
-<name> has conffile prompt and needs to be upgraded manually`; an
-error, such as `Lock could not be acquired (another package manager
-running?)`, shows in red. Root reads it, and so does step 3's administrator, through
-`adm`, as it reads the log file. The way back is
+nothing says `No packages found that can be upgraded unattended and
+no pending auto-removals`. Either run then names, at ordinary
+priority, each package it left behind, with the reason: `Package
+<name> is marked to be held back.` for one held with `apt-mark hold`,
+for example. A run that stopped short logs a warning, such as
+`SIGTERM received, will stop`, and so does a package left for you to
+upgrade by hand: `Package <name> has conffile prompt and needs to be
+upgraded manually`. An error, such as `Lock could not be acquired
+(another package manager running?)`, shows in red. Root reads it,
+and so does step 3's administrator, through `adm`, as it reads the
+log file. The way back is
 `rm /etc/apt/apt.conf.d/52unattended-upgrades-syslog`.
 
 ## 5. Kernel modules no app needs, if you want them
