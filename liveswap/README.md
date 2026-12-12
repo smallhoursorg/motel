@@ -170,7 +170,10 @@ To count an app's responses for the metrics store (the monitor
 block's `metrics` line; experimental, notify/DESIGN-metrics.md), write
 `observe <app>` first in its
 site or route: per release, it counts each response's status class,
-times it to its headers, and reads a cache's `Cache-Status` verdict, and
+times it to its headers, and reads a cache's `Cache-Status` verdict
+(moteld then takes a `Cache-Status` under Souin's default name out of
+the response, so a client is not told it: the repository's
+[README](../README.md), "What motel is (and isn't)"), and
 `GET /<app>` with the deploy token gains `metrics.requests`
 (`?range=1h`, the default, or `?range=24h`). It keeps nothing of a
 request, and costs about 0.4 µs on one (liveswap/DESIGN-liveswap.md,
@@ -1389,6 +1392,8 @@ types is classed by a type or a `text` tag (the package's doc).
 that names motel, its protocol or the release the box runs:
 `GET /_motel/whoami`'s `version` and `protocol` do, to a declared
 person who asks ([access/DESIGN-access.md](access/DESIGN-access.md)).
+In moteld none names Caddy or Souin either (the repository's
+[README](../README.md), "What motel is (and isn't)").
 
 ### Streaming the deploy
 

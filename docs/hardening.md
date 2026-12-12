@@ -14,6 +14,10 @@ deploys authenticate with the workflow's token, and config with a
 signed push, and neither uses an account on the box. None of it
 touches the running app.
 
+One thing needs no step: no response header names the software the
+box runs, Caddy or Souin. The [README](../README.md), "What motel is
+(and isn't)", says what that hides and what it does not.
+
 Names are the ones from the first page, plus `alice`, the optional
 administrator.
 

@@ -427,7 +427,12 @@ mechanics, its order and its measured cost are DESIGN-liveswap.md's
   (`; fwd=stale`, and a `; fwd-status=<n>` after it): a `;` or `,` in a
   URL is never a verdict. A miss whose upstream failed is a miss too: Souin names it
   (`detail=SERVE-HTTP-ERROR`) and returns the error, nothing written. A
-  response no cache spoke for is in no result.
+  response no cache spoke for is in no result. moteld's `quiet_headers`,
+  first in every server's routes, takes a `Cache-Status` under Souin's
+  default name out of the response only as its headers are written, or
+  at its return when nothing wrote them, after the observer has read it
+  either way (cmd/moteld/quietheaders.go): the client is not told the
+  verdict the observer counts.
 - **Releases.** Each response counts under the release whose instance
   it went to (the socket the app's upstream selected), or, when it went
   to none (a cache hit, a refusal, no instance running, a miss Souin

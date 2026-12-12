@@ -678,7 +678,10 @@ injection or exhaustion.
 **observe** (the response observer, liveswap/DESIGN-liveswap.md)
 reads what passes it and keeps none of it: a response's status is a
 class, its time to headers a histogram bucket, its `Cache-Status` one of
-four fixed results, in counters per app and release. No path, query,
+four fixed results, in counters per app and release. It reads the
+cache's `Cache-Status` before moteld takes one under Souin's default
+name out of the response (cmd/moteld/quietheaders.go), so the verdicts
+are counted and the client is not told them. No path, query,
 header value or client address is kept, so nothing of a request reaches
 the metrics store's labels. Its memory is fixed per app (two releases'
 counters), whatever the traffic, so a flood costs it nothing it keeps;
@@ -1254,7 +1257,17 @@ scope for the runtime model, in scope for release signing (roadmap).
   constant-time beyond the signature check. Every refusal of a
   person's token is the same flat 401 as a deploy token's. No header
   names motel, its protocol or its release, to anyone: whoami's body
-  names the last two to a declared person who asks.
+  names the last two to a declared person who asks. Nor does a header
+  name the software under motel (cmd/moteld/quiet.go): no `Server`, no
+  `Via` entry of Caddy's reverse proxy, no `Cache-Status` under Souin's
+  default name, which also printed the request's cache key; one an app
+  or the operator's Caddyfile sets is sent as before. That narrows who
+  finds a box by searching for those names, and nothing more: the box
+  still answers as a Go HTTP server does (Go's own error responses, the
+  order of its headers, its TLS and HTTP/2 handshakes), sends `Alt-Svc`
+  for HTTP/3, its own bodies (the starter page, the flat 401's
+  sentence, `file_server browse`'s listing), and whatever an app sends,
+  which is sent `Via: 1.1 Caddy` on each request and may echo it.
 - **T5 — RCE in the supervisor itself** (a Caddy or liveswap bug). Low
   probability, catastrophic: it *is* the `motel` user, so it already
   holds every asset short of root. No app-isolation design prevents
@@ -2084,3 +2097,8 @@ Dated one-liners; the full text of each is in git.
   kinds of text that are not the app's printing one of its values are
   no longer searched ("What is no longer searched", above), among them
   the box webhook's answers.
+- 2026-12-11 — No response header names the software under motel:
+  Caddy's `Server` is not sent, and `quiet_headers`, which moteld's
+  Caddyfile adapter puts first in every server, takes out Caddy's `Via`
+  entry and a `Cache-Status` under Souin's default name (T4). What a
+  stranger still learns of the software is named there.
