@@ -56,9 +56,30 @@ func (h *host) packageStatus(ctx context.Context, pkg string) (string, error) {
 
 func isNotExist(err error) bool { return errors.Is(err, fs.ErrNotExist) }
 
-// kernelName splits a kernel release into its version and the rest,
-// the flavour a newer one of the same kind shares.
-var kernelName = regexp.MustCompile(`^(\d+)\.(\d+)\.(\d+)(.*)$`)
+// kernelParts splits a kernel release into its version, every number
+// before its flavour, and the flavour, the trailing words that start
+// with a letter, which a newer kernel of the same kind shares:
+// 6.12.118+deb13-cloud-arm64 is [6 12 118 13] and cloud-arm64,
+// 6.8.0-45-generic is [6 8 0 45] and generic.
+func kernelParts(release string) ([]int, string, bool) {
+	words := strings.Split(release, "-")
+	i := len(words)
+	for i > 1 && words[i-1] != "" && words[i-1][0] >= 'a' && words[i-1][0] <= 'z' {
+		i--
+	}
+	head := strings.Join(words[:i], "-")
+	nums := number.FindAllString(head, -1)
+	if len(nums) < 3 || !strings.HasPrefix(head, nums[0]+".") {
+		return nil, "", false
+	}
+	v := make([]int, len(nums))
+	for j, n := range nums {
+		v[j], _ = strconv.Atoi(n)
+	}
+	return v, strings.Join(words[i:], "-"), true
+}
+
+var number = regexp.MustCompile(`\d+`)
 
 // token is a word another program wrote that a row may carry as it is.
 var token = regexp.MustCompile(`^[a-z][a-z-]{0,15}$`)
@@ -155,8 +176,8 @@ func (h *host) scheduledShutdown() (string, error) {
 // newestKernel is the newest kernel of the running one's flavour in
 // /lib/modules when it is newer than the running one, and when it came.
 func (h *host) newestKernel(running string) (string, time.Time, error) {
-	m := kernelName.FindStringSubmatch(running)
-	if m == nil {
+	bestV, flavour, ok := kernelParts(running)
+	if !ok {
 		return "", time.Time{}, nil
 	}
 	entries, err := fs.ReadDir(h.root, "lib/modules")
@@ -166,14 +187,14 @@ func (h *host) newestKernel(running string) (string, time.Time, error) {
 	if err != nil {
 		return "", time.Time{}, err
 	}
-	best, bestV := "", kernelVersion(m)
+	best := ""
 	var at time.Time
 	for _, e := range entries {
-		n := kernelName.FindStringSubmatch(e.Name())
-		if n == nil || n[4] != m[4] || !e.IsDir() {
+		v, f, ok := kernelParts(e.Name())
+		if !ok || f != flavour || !e.IsDir() {
 			continue
 		}
-		if v := kernelVersion(n); slices.Compare(v, bestV) > 0 {
+		if slices.Compare(v, bestV) > 0 {
 			best, bestV = e.Name(), v
 			if fi, err := e.Info(); err == nil {
 				at = fi.ModTime()
@@ -181,14 +202,6 @@ func (h *host) newestKernel(running string) (string, time.Time, error) {
 		}
 	}
 	return best, at, nil
-}
-
-func kernelVersion(m []string) []int {
-	v := make([]int, 3)
-	for i := range v {
-		v[i], _ = strconv.Atoi(m[i+1])
-	}
-	return v
 }
 
 // moteldRelease is the moteld release row: the one running against the

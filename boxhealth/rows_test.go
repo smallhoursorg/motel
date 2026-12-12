@@ -155,6 +155,31 @@ func TestReboot(t *testing.T) {
 	}
 }
 
+// TestKernelParts: a newer kernel of the flavour is found whether the
+// ABI number is in the version (Debian 13) or before the flavour
+// (Debian 12, Ubuntu).
+func TestKernelParts(t *testing.T) {
+	for _, c := range []struct{ running, installed string }{
+		{"6.12.118+deb13-cloud-arm64", "6.12.121+deb13-cloud-arm64"},
+		{"6.1.0-28-amd64", "6.1.0-29-amd64"},
+		{"6.14.0-24-generic", "6.14.0-27-generic"},
+	} {
+		f := newFake(t)
+		f.h.kernel = func() (string, error) { return c.running, nil }
+		f.files["lib/modules/"+c.running] = &fstest.MapFile{Mode: fs.ModeDir}
+		f.files["lib/modules/"+c.installed] = &fstest.MapFile{Mode: fs.ModeDir}
+		got, _, err := f.h.newestKernel(c.running)
+		if err != nil || got != c.installed {
+			t.Errorf("%s: %q %v, want %s", c.running, got, err, c.installed)
+		}
+	}
+	for _, name := range []string{"extramodules", "6.1", "-generic"} {
+		if _, _, ok := kernelParts(name); ok {
+			t.Errorf("%s: read as a kernel", name)
+		}
+	}
+}
+
 func TestMoteldRelease(t *testing.T) {
 	for _, c := range []struct {
 		name, release, dpkg string
