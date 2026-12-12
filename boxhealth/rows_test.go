@@ -149,6 +149,10 @@ func TestReboot(t *testing.T) {
 		{"the kernel unread", func(f *fake) { f.h.kernel = func() (string, error) { return "", errors.New("uname") } }, wire.HealthCouldNotTell, "could not read the running kernel: uname"},
 		{"/run unreadable", func(f *fake) { f.h.root = failing{f.files, "run/reboot-required"} }, wire.HealthCouldNotTell, "could not read /run/reboot-required: open run/reboot-required: permission denied"},
 		{"the schedule unreadable", func(f *fake) { f.h.root = failing{f.files, "run/systemd/shutdown/scheduled"} }, wire.HealthCouldNotTell, "could not read /run/systemd/shutdown/scheduled"},
+		{"/lib/modules unreadable", func(f *fake) { f.h.root = failing{f.files, "lib/modules"} }, wire.HealthCouldNotTell, "could not compare the running kernel with /lib/modules: open lib/modules: permission denied"},
+		{"a running kernel with no version to compare", func(f *fake) {
+			f.h.kernel = func() (string, error) { return "6.13-rc7-amd64", nil }
+		}, wire.HealthCouldNotTell, "could not compare the running kernel with /lib/modules: kernel 6.13-rc7-amd64: no version to compare"},
 	} {
 		f := newFake(t)
 		c.set(f)

@@ -126,7 +126,7 @@ func (h *host) reboot() result {
 	}
 	newest, at, err := h.newestKernel(running)
 	if err != nil {
-		return h.couldNotTell(row, "could not read /lib/modules", err)
+		return h.couldNotTell(row, "could not compare the running kernel with /lib/modules", err)
 	}
 	if newest != "" {
 		note(at)
@@ -180,7 +180,7 @@ func (h *host) scheduledShutdown() (string, error) {
 func (h *host) newestKernel(running string) (string, time.Time, error) {
 	bestV, flavour, ok := kernelParts(running)
 	if !ok {
-		return "", time.Time{}, nil
+		return "", time.Time{}, fmt.Errorf("kernel %s: no version to compare", running)
 	}
 	entries, err := fs.ReadDir(h.root, "lib/modules")
 	if isNotExist(err) {
