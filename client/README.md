@@ -367,23 +367,42 @@ exits 2.
 **Which box:** an app URL as `<app>`, else `--box`, `MOTEL_BOX`, the host
 of `MOTEL_URL`, or the box repository the shell is in (inside
 `<host>/`, or at its top when it holds one box). A box there is a
-`<host>/Caddyfile` at the repository's top among the files git tracks or
-would add, as `bin/check` and `signer add` list them: a directory git
-ignores is no box, one not yet committed is, and one whose Caddyfile is
-deleted in the working tree is not. Where they cannot be listed (git
-fails, or the repository's top cannot be read), the command says so and
-stops (exit 2) rather than guess, both here and where the key would be
-git's `user.signingkey` (below). `--box` and `MOTEL_BOX`
-take the host name, and `:port` when it is not 443 (digits alone, read
-as a number from 1 to 65535, so `:08443` is `:8443` here and in a URL);
-the token is for the host, as with an app URL that names a port.
+`<host>/Caddyfile` at the repository's top: `<host>` a directory (not a
+link to one) named as a lowercase host name with a dot, its `Caddyfile`
+a regular file or a link to one, and git tracking it or about to
+(`git ls-files --cached --others --exclude-standard`, the listing
+`signer add` and `bin/check` start from, each holding it to its own
+rule). So a directory git ignores is no box, nor is a link to a
+directory, a repository of its own inside this one, or a submodule; one
+not yet committed is a box, and one whose `Caddyfile` is deleted in the
+working tree is not. A command that finds no box there, or more than
+one at the top, names each such `Caddyfile` git does not list. The key
+follows the same list: git's `user.signingkey` is taken only where the
+list holds a box. git runs no `core.fsmonitor` program for this listing,
+whatever the repository's config names.
+
+Where git finds the repository and its boxes cannot then be listed
+(`git ls-files` fails, on a corrupt index say, or the top cannot be
+read), the command says so and stops (exit 2) rather than guess; so
+does the key lookup, when git signs with ssh and names a
+`user.signingkey`. `--box` (or `MOTEL_BOX`, `MOTEL_URL`) passes by it for
+the box, and `--key` (or `MOTEL_KEY`) for the key: with ssh signing set
+up, a command needs both. A git that refuses the repository itself (one
+another user owns, which `safe.directory` does not allow) is read as no
+repository, as it always was: no box from it, and the key is the next
+in the order.
+
+`--box` and `MOTEL_BOX` take the host name, and `:port` when it is not
+443 (digits alone, read as a number from 1 to 65535, so `:08443` is
+`:8443` here and in a URL); the token is for the host, as with an app
+URL that names a port.
 
 Accepted, for the box repository's list of boxes:
 
 | Residual | S | O | D | Score | Size of a fix | Outcome |
 |---|---|---|---|---|---|---|
-| A repository whose top level git finds and the client cannot read (mode 0711, say) stops the lookup, naming the error, where the old reading took it for no box repository: in it, every command whose key would be git's ssh `user.signingkey`, `motel key` among them, is refused rather than signing with `~/.ssh/id_ed25519`, and a command with no box named says the boxes could not be listed rather than "name the box" | 2 | 3 | 1 | 6 | 1 (take it for no box repository again), risk 1 | accepted: going back would pick another key without a word under that one fault; refused and named, and `--box` and `--key` pass by it |
-| A repository with so many dotted directories at its top that their `<dir>/Caddyfile` pathspecs pass the system's limit on a command line fails to list them (`argument list too long`), and the lookup stops as above | 2 | 5 | 1 | 10 | 2 (pathspecs in batches, or none past a count), risk 2 | accepted: refused and named, and `--box` and `--key` pass by it |
+| A repository whose boxes cannot be listed (its top level cannot be read, mode 0711 say, or `git ls-files` fails, on a corrupt index say) stops the lookup, naming the error, where the old reading took it for no box repository: there every command whose key would be git's ssh `user.signingkey`, `motel key` among them, is refused, even with `--box` given, where the old reading signed with git's key or the next in the order; and a command with no box named says the boxes could not be listed rather than "name the box" | 2 | 3 | 1 | 6 | 1 (take it for no box repository again), risk 1 | accepted: going back would pick a key without a word under that one fault; refused and named, and `--box` for the box and `--key` for the key pass by it |
+| A repository with so many dotted directories at its top that their `<dir>/Caddyfile` pathspecs pass the system's limit on a command line fails to list them (`argument list too long`), and the lookup stops as above | 2 | 5 | 1 | 10 | 2 (pathspecs in batches, or none past a count), risk 2 | accepted: refused and named, and `--box` for the box and `--key` for the key pass by it |
 
 **Which credential:** a token the person's own ssh key signs when
 `--key` names the key. Otherwise `MOTEL_TOKEN`, sent as `Bearer`, when it

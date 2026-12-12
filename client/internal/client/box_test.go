@@ -79,6 +79,12 @@ func boxRepo(t *testing.T, boxes ...string) string {
 func TestResolveBox(t *testing.T) {
 	one := boxRepo(t, "deploy.example.com")
 	two := boxRepo(t, "a.example.com", "b.example.com")
+	// A Caddyfile git does not list: here behind a link, which git
+	// does not follow; ignored and another repository's read the same.
+	linked := boxRepo(t)
+	if err := os.Symlink(filepath.Join(one, "deploy.example.com"), filepath.Join(linked, "link.example.com")); err != nil {
+		t.Fatal(err)
+	}
 	fromApp := &Box{Host: "app.example.com", Port: "8443"}
 	all := map[string]string{"MOTEL_BOX": "env.example.com", "MOTEL_URL": "https://url.example.com/blog"}
 	cases := []struct {
@@ -97,6 +103,7 @@ func TestResolveBox(t *testing.T) {
 		{"not two at the top", BoxLookup{Dir: two, Run: gitAt(two)}, nil, "", "this repository has 2 boxes (a.example.com, b.example.com): name one with --box, or run inside its directory"},
 		{"not from elsewhere in the repository", BoxLookup{Dir: filepath.Join(one, "docs"), Run: gitAt(one)}, nil, "", "name the box: --box deploy.example.com, MOTEL_BOX, or run inside the box repository"},
 		{"nothing names one", BoxLookup{Dir: one, Run: gitAt("")}, nil, "", "name the box: --box deploy.example.com, MOTEL_BOX, or run inside the box repository"},
+		{"a Caddyfile git does not list is said", BoxLookup{Dir: linked, Run: gitAt(linked)}, nil, "", "name the box: --box deploy.example.com, MOTEL_BOX, or run inside the box repository; git does not list link.example.com/Caddyfile (ignored, behind a link, or another repository's), so no box is there"},
 		{"nor a repository git cannot list", BoxLookup{Dir: one, Run: gitFailing(one)}, nil, "", "this repository's boxes could not be listed (git ls-files: exit status 128: fatal: index file corrupt): name the box with --box or MOTEL_BOX"},
 		{"which --box passes by", BoxLookup{Flag: "flag.example.com", Dir: one, Run: gitFailing(one)}, nil, "flag.example.com", ""},
 		{"--box takes a name, and :port alone", BoxLookup{Flag: "deploy.example.com/blog"}, nil, "", `--box "deploy.example.com/blog" is not a box's name: give its host name, deploy.example.com, and :port when it is not 443`},

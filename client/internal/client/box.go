@@ -122,6 +122,12 @@ func ResolveBox(ctx context.Context, l BoxLookup) (Box, error) {
 	if err != nil {
 		return Box{}, usagef("this repository's boxes could not be listed (%s): name the box with --box or MOTEL_BOX", err.Error())
 	}
+	// A Caddyfile git does not list is no box; a refusal says so, where
+	// the person may have meant one.
+	var unlisted string
+	if len(repo.Unlisted) > 0 {
+		unlisted = "; git does not list " + strings.Join(repo.Unlisted, "/Caddyfile, ") + "/Caddyfile (ignored, behind a link, or another repository's), so no box is there"
+	}
 	if ok {
 		switch {
 		case repo.Here != "":
@@ -129,10 +135,10 @@ func ResolveBox(ctx context.Context, l BoxLookup) (Box, error) {
 		case len(repo.Boxes) == 1 && repo.AtTop(l.Dir):
 			return Box{Host: repo.Boxes[0]}, nil
 		case len(repo.Boxes) > 1 && repo.AtTop(l.Dir):
-			return Box{}, usagef("this repository has %d boxes (%s): name one with --box, or run inside its directory", len(repo.Boxes), strings.Join(repo.Boxes, ", "))
+			return Box{}, usagef("this repository has %d boxes (%s): name one with --box, or run inside its directory%s", len(repo.Boxes), strings.Join(repo.Boxes, ", "), unlisted)
 		}
 	}
-	return Box{}, usagef("name the box: --box deploy.example.com, MOTEL_BOX, or run inside the box repository")
+	return Box{}, usagef("name the box: --box deploy.example.com, MOTEL_BOX, or run inside the box repository%s", unlisted)
 }
 
 // bareBox is a box named by --box or MOTEL_BOX: its name alone.

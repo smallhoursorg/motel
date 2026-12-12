@@ -29,7 +29,7 @@ func TestIsHostname(t *testing.T) {
 // gitTop is git in a repository at top, which tracks the files of
 // tracked and has untracked and ignored ones besides: it answers
 // rev-parse, and ls-files as git does for the flags and paths it is
-// given, noting the paths in asked. A listing that fails ends with
+// given, noting its whole command in asked. A listing that fails ends with
 // failed, saying said.
 type gitTop struct {
 	top                         string
@@ -44,7 +44,7 @@ func (g gitTop) Output(_ context.Context, c Cmd) ([]byte, error) {
 		return nil, exec.ErrNotFound
 	}
 	args := c.Args
-	if len(args) > 2 && args[0] == "-c" {
+	for len(args) > 2 && args[0] == "-c" {
 		args = args[2:]
 	}
 	if args[0] == "rev-parse" {
@@ -54,7 +54,7 @@ func (g gitTop) Output(_ context.Context, c Cmd) ([]byte, error) {
 		return nil, errors.New("exit status 1")
 	}
 	if g.asked != nil {
-		*g.asked = append(*g.asked, strings.Join(args, " "))
+		*g.asked = append(*g.asked, strings.Join(c.Args, " "))
 	}
 	if g.failed != nil {
 		if c.Stderr != nil {
@@ -132,13 +132,14 @@ func TestBoxRepoIsWhatGitLists(t *testing.T) {
 		filepath.Join(top, "old.example.com", "apps"): "",
 	} {
 		repo, ok, err := BoxRepo(context.Background(), g, dir)
-		if !ok || err != nil || !slices.Equal(repo.Boxes, []string{"a.example.com", "b.example.com"}) || repo.Here != here {
-			t.Errorf("from %s: %+v, %v, %v; want the tracked box and the new one, not the ignored one, here %q", dir, repo, ok, err, here)
+		if !ok || err != nil || !slices.Equal(repo.Boxes, []string{"a.example.com", "b.example.com"}) || repo.Here != here || !slices.Equal(repo.Unlisted, []string{"old.example.com"}) {
+			t.Errorf("from %s: %+v, %v, %v; want the tracked box and the new one, not the ignored one, which is unlisted, here %q", dir, repo, ok, err, here)
 		}
 	}
-	// A repository whose only box git ignores is no box repository.
-	if repo, ok, err := BoxRepo(context.Background(), gitTop{top: top, ignored: g.ignored}, top); ok || err != nil {
-		t.Errorf("an ignored box makes a box repository: %+v, %v", repo, err)
+	// A repository whose only box git ignores is no box repository, and
+	// says which it passed over.
+	if repo, ok, err := BoxRepo(context.Background(), gitTop{top: top, ignored: g.ignored}, top); ok || err != nil || !slices.Equal(repo.Unlisted, []string{"a.example.com", "b.example.com", "old.example.com"}) {
+		t.Errorf("an ignored box makes a box repository, or is not said: %+v, %v", repo, err)
 	}
 }
 
@@ -162,9 +163,9 @@ func TestBoxRepoDeletedHere(t *testing.T) {
 // one.
 func TestBoxRepoListingFails(t *testing.T) {
 	top := realTemp(t)
-	g := gitTop{top: top, tracked: files(t, top, "a.example.com/Caddyfile"), failed: errors.New("exit status 128"), said: "fatal: index file corrupt\n"}
+	g := gitTop{top: top, tracked: files(t, top, "a.example.com/Caddyfile"), failed: errors.New("exit status 128"), said: "error: bad signature\nfatal: index file corrupt\n"}
 	repo, ok, err := BoxRepo(context.Background(), g, top)
-	if ok || err == nil || err.Error() != "git ls-files: exit status 128: fatal: index file corrupt" {
+	if ok || err == nil || err.Error() != "git ls-files: exit status 128: error: bad signature; fatal: index file corrupt" {
 		t.Fatalf("BoxRepo = %+v, %v, %v; want git's failure, said", repo, ok, err)
 	}
 	// A top level that cannot be read is said too.
@@ -189,7 +190,7 @@ func TestBoxRepoAsksOfTheCandidates(t *testing.T) {
 	if _, ok, err := BoxRepo(context.Background(), g, top); !ok || err != nil {
 		t.Fatalf("BoxRepo: %v, %v", ok, err)
 	}
-	want := "ls-files --cached --others --exclude-standard -- a.example.com/Caddyfile b.example.com/Caddyfile"
+	want := "-c core.fsmonitor=false -c core.quotePath=false ls-files --cached --others --exclude-standard -- a.example.com/Caddyfile b.example.com/Caddyfile"
 	if !slices.Equal(asked, []string{want}) {
 		t.Errorf("git asked %q, want %q", asked, want)
 	}
@@ -289,5 +290,79 @@ func TestNoTerminal(t *testing.T) {
 	pid := strings.Fields(parts[2])[0]
 	if len(f) < 4 || f[3] != pid {
 		t.Errorf("the program is not the leader of its own session: pid %s, session %v", pid, f)
+	}
+}
+
+// TestBoxRepoRealGit is BoxRepo and BoxFiles against git itself, whose
+// answers the rest of this file models: what it ignores, what it does
+// not follow, an unmerged Caddyfile (listed once a stage), a pathspec
+// GIT_ICASE_PATHSPECS widens, the order it lists in, and a name it would
+// quote. And the repository's own core.fsmonitor, a program ls-files
+// would run, is not run.
+func TestBoxRepoRealGit(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("SKIPPED — NOT TESTED HERE: no git")
+	}
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("SKIPPED — NOT TESTED HERE: no sh for a core.fsmonitor program")
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	for _, k := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_ICASE_PATHSPECS"} {
+		t.Setenv(k, "")
+		_ = os.Unsetenv(k)
+	}
+	top := realTemp(t)
+	git := func(stdin string, args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = top
+		cmd.Stdin = strings.NewReader(stdin)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	git("", "init", "-q")
+	files(t, top, "tracked.example.com/Caddyfile", "gone.example.com/Caddyfile", "a.example.com/x", "A.example.com/Caddyfile")
+	git("", "add", ".")
+	if err := os.Remove(filepath.Join(top, "gone.example.com", "Caddyfile")); err != nil {
+		t.Fatal(err)
+	}
+	files(t, top, "conflict.example.com/Caddyfile")
+	empty := "e69de29bb2d1d6434b8b29ae775ad8c2e48c5391"
+	git("", "hash-object", "-w", "conflict.example.com/Caddyfile")
+	git("100644 "+empty+" 1\tconflict.example.com/Caddyfile\n100644 "+empty+" 2\tconflict.example.com/Caddyfile\n100644 "+empty+" 3\tconflict.example.com/Caddyfile\n", "update-index", "--index-info")
+	files(t, top, "new.example.com/Caddyfile", "old.example.com/Caddyfile", "nested.example.com/Caddyfile", "é.example/Caddyfile")
+	if err := os.WriteFile(filepath.Join(top, ".gitignore"), []byte("old.example.com/\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git("", "-C", "nested.example.com", "init", "-q")
+	if err := os.Symlink("tracked.example.com", filepath.Join(top, "link.example.com")); err != nil {
+		t.Fatal(err)
+	}
+	ran := filepath.Join(realTemp(t), "ran")
+	monitor := filepath.Join(realTemp(t), "fsmonitor")
+	if err := os.WriteFile(monitor, []byte("#!/bin/sh\necho ran >> '"+ran+"'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	git("", "config", "core.fsmonitor", monitor)
+
+	for _, icase := range []string{"", "1"} {
+		t.Setenv("GIT_ICASE_PATHSPECS", icase)
+		repo, ok, err := BoxRepo(context.Background(), Exec{}, filepath.Join(top, "old.example.com"))
+		if !ok || err != nil || !slices.Equal(repo.Boxes, []string{"conflict.example.com", "new.example.com", "tracked.example.com"}) || repo.Here != "" ||
+			!slices.Equal(repo.Unlisted, []string{"link.example.com", "nested.example.com", "old.example.com"}) {
+			t.Errorf("GIT_ICASE_PATHSPECS=%q: %+v, %v, %v; want the tracked, unmerged and new boxes once each, the ignored, linked and nested ones unlisted", icase, repo, ok, err)
+		}
+	}
+	// signer add's listing: every <dir>/Caddyfile, in byte order, once
+	// each, names as they are.
+	all, err := BoxFiles(context.Background(), Exec{}, top)
+	want := []string{"A.example.com/Caddyfile", "conflict.example.com/Caddyfile", "gone.example.com/Caddyfile", "new.example.com/Caddyfile", "tracked.example.com/Caddyfile", "é.example/Caddyfile"}
+	if err != nil || !slices.Equal(all, want) {
+		t.Errorf("BoxFiles = %q, %v; want %q", all, err, want)
+	}
+	if _, err := os.Stat(ran); err == nil {
+		t.Error("the repository's core.fsmonitor program ran")
 	}
 }

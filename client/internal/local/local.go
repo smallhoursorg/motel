@@ -115,18 +115,22 @@ func (Exec) Output(ctx context.Context, c Cmd) ([]byte, error) {
 // boxes at its top (a box is <host>/Caddyfile there, the layout
 // examples/box sets up and bin/apply reads, among the files BoxFiles
 // lists), and the box whose directory the given directory is inside,
-// if any.
+// if any. Unlisted are the directories at the top named as a box's
+// whose Caddyfile git does not list (ignored, behind a link, another
+// repository's), so a refusal can say why no box is there.
 type Repo struct {
-	Top   string
-	Boxes []string
-	Here  string
+	Top      string
+	Boxes    []string
+	Here     string
+	Unlisted []string
 }
 
 // BoxRepo finds the box repository dir is in. ok is false outside a
 // git repository, when git is not installed, and in a repository with
-// no box at its top: only a box repository says anything about which
-// box, or which key, a command means. err is a repository whose boxes
-// could not be listed, which may be a box repository or not.
+// no box at its top, whose Unlisted may still be set: only a box
+// repository says anything about which box, or which key, a command
+// means. err is a repository whose boxes could not be listed, which may
+// be a box repository or not.
 func BoxRepo(ctx context.Context, run Runner, dir string) (repo Repo, ok bool, err error) {
 	out, err := run.Output(ctx, Cmd{Name: "git", Args: []string{"rev-parse", "--show-toplevel"}, Dir: dir})
 	if err != nil {
@@ -147,19 +151,15 @@ func BoxRepo(ctx context.Context, run Runner, dir string) (repo Repo, ok bool, e
 	// lists, and would only lengthen git's command line.
 	var candidates []string
 	for _, e := range entries {
-		// A box's main name has a dot; a directory without one (docs,
-		// packaging) is the repository's, not a box's, whatever it
-		// holds.
-		if name := e.Name(); e.IsDir() && IsHostname(name) && strings.Contains(name, ".") {
-			candidates = append(candidates, name+"/Caddyfile")
+		if e.IsDir() && hostDir(e.Name()) {
+			candidates = append(candidates, e.Name()+"/Caddyfile")
 		}
 	}
-	if len(candidates) == 0 {
-		return Repo{}, false, nil
-	}
-	files, err := BoxFiles(ctx, run, top, candidates...)
-	if err != nil {
-		return Repo{}, false, err
+	var files []string
+	if len(candidates) > 0 {
+		if files, err = BoxFiles(ctx, run, top, candidates...); err != nil {
+			return Repo{}, false, err
+		}
 	}
 	repo = Repo{Top: top}
 	for _, f := range files {
@@ -167,15 +167,19 @@ func BoxRepo(ctx context.Context, run Runner, dir string) (repo Repo, ok bool, e
 		if !slices.Contains(candidates, f) {
 			continue
 		}
-		name := strings.TrimSuffix(f, "/Caddyfile")
 		// One tracked but deleted here is on its way out, as bin/check
 		// and signer add read it.
-		if fi, err := os.Stat(filepath.Join(top, f)); err == nil && fi.Mode().IsRegular() {
-			repo.Boxes = append(repo.Boxes, name)
+		if regular(filepath.Join(top, f)) {
+			repo.Boxes = append(repo.Boxes, strings.TrimSuffix(f, "/Caddyfile"))
+		}
+	}
+	for _, e := range entries {
+		if name := e.Name(); hostDir(name) && !slices.Contains(repo.Boxes, name) && regular(filepath.Join(top, name, "Caddyfile")) {
+			repo.Unlisted = append(repo.Unlisted, name)
 		}
 	}
 	if len(repo.Boxes) == 0 {
-		return Repo{}, false, nil
+		return Repo{Top: top, Unlisted: repo.Unlisted}, false, nil
 	}
 	// By name, as a person reads a list of hosts: git's order is the
 	// paths', which puts a.example.com.au before a.example.com.
@@ -196,6 +200,16 @@ func BoxRepo(ctx context.Context, run Runner, dir string) (repo Repo, ok bool, e
 	return repo, true, nil
 }
 
+// hostDir says whether a name at the top can be a box's: a box's main
+// name has a dot; a directory without one (docs, packaging) is the
+// repository's, not a box's, whatever it holds.
+func hostDir(name string) bool { return IsHostname(name) && strings.Contains(name, ".") }
+
+func regular(path string) bool {
+	fi, err := os.Stat(path)
+	return err == nil && fi.Mode().IsRegular()
+}
+
 // boxPath is a box's Caddyfile as git lists it from the top.
 var boxPath = regexp.MustCompile(`^[^/]+/Caddyfile$`)
 
@@ -209,8 +223,12 @@ var boxPath = regexp.MustCompile(`^[^/]+/Caddyfile$`)
 // character in it, and a quoted name is none of these: no host's name
 // has one. paths, when given, are the only files git is asked of. An
 // error is git's failure, with what git said, wrapping the Runner's.
+//
+// core.fsmonitor is off: ls-files runs the program it names, and the
+// repository's own config, which an unpacked archive can carry, may
+// name any.
 func BoxFiles(ctx context.Context, run Runner, top string, paths ...string) ([]string, error) {
-	args := []string{"-c", "core.quotePath=false", "ls-files", "--cached", "--others", "--exclude-standard"}
+	args := []string{"-c", "core.fsmonitor=false", "-c", "core.quotePath=false", "ls-files", "--cached", "--others", "--exclude-standard"}
 	if len(paths) > 0 {
 		args = append(append(args, "--"), paths...)
 	}
