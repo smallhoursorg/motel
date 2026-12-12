@@ -167,6 +167,33 @@ unattended-upgrade --dry-run -v    # what the next run would install; "No packag
 Every run, this dry run included, writes what it did to
 `/var/log/unattended-upgrades/unattended-upgrades.log`.
 
+If you want that report in the journal too, beside moteld's and the
+apps' lines, turn on its syslog output, which Debian ships off. As
+root on the box:
+
+```sh
+printf 'Unattended-Upgrade::SyslogEnable "true";\n' > /etc/apt/apt.conf.d/52unattended-upgrades-syslog
+apt-config dump Unattended-Upgrade::SyslogEnable    # "true"; "false": a later file in /etc/apt/apt.conf.d/ turns it off
+```
+
+The file sorts after the package's own `50unattended-upgrades`, so its
+line wins. From the next run on, every line of the report is in the
+journal as well, and the log file is written as before:
+
+```sh
+journalctl -t unattended-upgrade          # every run, the dry run included
+journalctl -t unattended-upgrade -p err   # the errors alone
+```
+
+A run that installed something lists the packages after `Packages
+that will be upgraded:` and ends `All upgrades installed`; one that
+found nothing ends `No packages found that can be upgraded unattended
+and no pending auto-removals`. An error is a line at priority `err`,
+in red, such as `Lock could not be acquired (another package manager
+running?)`. Root reads it, and so does step 3's administrator, through
+`adm`, as it reads the log file. The way back is
+`rm /etc/apt/apt.conf.d/52unattended-upgrades-syslog`.
+
 ## 5. Kernel modules no app needs, if you want them
 
 Every app runs with its network families cut to the four it needs
