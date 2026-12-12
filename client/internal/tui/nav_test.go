@@ -9,6 +9,7 @@ import (
 
 	"github.com/gdamore/tcell/v2"
 
+	"github.com/smallhoursorg/motel/client/internal/tui/demo"
 	"github.com/smallhoursorg/motel/client/internal/tui/model"
 )
 
@@ -157,7 +158,8 @@ func TestPagesKeepTheirScroll(t *testing.T) {
 	}
 }
 
-// TestBoxScreensKeepTheirScroll: t starts the box's metrics at the top;
+// TestBoxScreensKeepTheirScroll: t starts the box's metrics at the top,
+// on a window whose page is already tall;
 // the box screen under them keeps its scroll across :metrics typed on
 // the metrics, and across :metrics typed on the box screen, which puts
 // it back under them.
@@ -173,9 +175,15 @@ func TestBoxScreensKeepTheirScroll(t *testing.T) {
 	if offset() != 2 {
 		t.Fatalf("↓ twice on the box's metrics: offset %d; the fixture's page is too short to scroll", offset())
 	}
+	// t round the windows back to the hour, read before, so its page is
+	// as tall at the first frame as when it was scrolled.
 	h.press("t")
-	if v, off := h.top(), offset(); v.Range != "24h" || off != 0 {
-		t.Errorf("t: %+v at offset %d, want 24h at 0", v, off)
+	h.press("t")
+	h.press("t")
+	h.press(tcell.KeyDown, tcell.KeyDown)
+	h.press("t")
+	if v, off := h.top(), offset(); v.Range != "1h" || off != 0 {
+		t.Errorf("t: %+v at offset %d, want 1h at 0", v, off)
 	}
 	h.press(tcell.KeyEscape)
 	// The box's page is too short to scroll at 60x16 until a read of it
@@ -195,6 +203,49 @@ func TestBoxScreensKeepTheirScroll(t *testing.T) {
 		h.press(keys...)
 		if v, off := h.top(), offset(); v.Screen != model.ScreenBox || off != 2 {
 			t.Errorf("after %q: %+v at offset %d, want the box screen at 2", keys, v, off)
+		}
+	}
+}
+
+// TestEveryPageKeepsItsScroll: each page screen, scrolled down, is where
+// it was after a key that shows it again: c and esc where c works, the :
+// line on help, ? and esc on a stop screen. Help over a stop screen has
+// no such key (no c, y, ? or : line; esc leaves it, and ? opens it
+// afresh), so it has nothing to keep. The box's rules, the box screen
+// and the box's metrics are TestPagesKeepTheirScroll's and
+// TestBoxScreensKeepTheirScroll's.
+func TestEveryPageKeepsItsScroll(t *testing.T) {
+	refused := func(f *demo.Fake) {
+		f.Set("whoami", &model.Failure{Kind: model.FailSignedOut, Message: "deploy.example.com did not accept your key. " + strings.Repeat("It is one of these causes. ", 20)})
+	}
+	for _, c := range []struct {
+		screen model.Screen
+		setup  func(*demo.Fake)
+		open   []any
+		again  []any
+	}{
+		{model.ScreenMe, nil, []any{":", "me", tcell.KeyEnter}, []any{"c", tcell.KeyEscape}},
+		{model.ScreenBackups, nil, []any{":", "backups", tcell.KeyEnter}, []any{"c", tcell.KeyEscape}},
+		{model.ScreenAlerts, nil, []any{":", "alerts", tcell.KeyEnter}, []any{"c", tcell.KeyEscape}},
+		{model.ScreenAppRules, nil, []any{":", "rules shop", tcell.KeyEnter}, []any{"c", tcell.KeyEscape}},
+		{model.ScreenMetrics, nil, []any{":", "metrics blog", tcell.KeyEnter}, []any{"c", tcell.KeyEscape}},
+		{model.ScreenHelp, nil, []any{"?"}, []any{":", tcell.KeyEscape}},
+		{model.ScreenRefused, refused, nil, []any{"?", tcell.KeyEscape}},
+	} {
+		h := start(t, 60, 16, c.setup)
+		offset := func() int {
+			var off int
+			h.on(func() { off, _ = h.u.page.GetScrollOffset() })
+			return off
+		}
+		h.press(c.open...)
+		h.press(tcell.KeyDown, tcell.KeyDown)
+		if v, off := h.top(), offset(); v.Screen != c.screen || off != 2 {
+			t.Fatalf("screen %d: ↓ twice: on %+v at offset %d; the fixture's page is too short to scroll", c.screen, v, off)
+		}
+		h.press(c.again...)
+		if v, off := h.top(), offset(); v.Screen != c.screen || off != 2 {
+			t.Errorf("screen %d: after %q: on %+v at offset %d, want 2", c.screen, c.again, v, off)
 		}
 	}
 }

@@ -962,10 +962,12 @@ the screen `:box` was typed over; typed on its own view it changes
 nothing. `:apps` goes back to the apps list, every view over it left as
 esc leaves it. A screen that scrolls as a page (not the apps, an app's
 screen, a record or the logs) keeps where it was scrolled across `c`,
-`y`, `?`, the `:` line and a return to it from a view over it, the box
-screen across `:metrics` too, which puts it back under the box's
-metrics; one opened afresh, or another window by `t`, starts at the
-top. `?` lists the keys of the screen below it,
+`y`, `?`, the `:` line and a return to it from a view over it, and the
+box screen across `:metrics` typed on it (which puts it back under the
+box's metrics) or on the box's metrics over it. A view a `:` word
+opens starts at the top, and so does the box screen `:metrics` puts
+back from under help (`?` then `:metrics`, on the box screen or on the
+box's metrics), and another window by `t`. `?` lists the keys of the screen below it,
 written from the table the keys are bound from, its rows wrapped to the window (an entry's words under its words), and scrolls, as its footer says. On a screen that reads
 the box (not help or a stop screen), `c` shows the `motel` line for it,
 every argument quoted for a
