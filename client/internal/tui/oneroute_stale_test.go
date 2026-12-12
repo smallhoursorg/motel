@@ -21,7 +21,7 @@ func TestOneRouteStaleCounted(t *testing.T) {
 	}
 	scr := h.screen()
 	lines := strings.Split(scr, "\n")
-	if len(lines) < 2 || !strings.Contains(lines[1], " · 1 stale · ") {
+	if !strings.Contains(frameRows(h).crumb.text, " · 1 stale · ") {
 		t.Errorf("the crumb does not count one stale row:\n%s", scr)
 	}
 	stale := 0

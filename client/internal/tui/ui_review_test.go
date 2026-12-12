@@ -115,9 +115,9 @@ func TestOneAppStart(t *testing.T) {
 	if v := h.top(); v.Screen != model.ScreenApps {
 		t.Fatalf("esc on the app opened at the start left %+v", v)
 	}
-	lines := strings.Split(h.screen(), "\n")
-	if c := strings.Fields(lines[1]); len(c) == 0 || c[0] != "apps" {
-		t.Errorf("the crumb after esc: %q", lines[1])
+	crumb := frameRows(h).crumb.text
+	if c := strings.Fields(crumb); len(c) == 0 || c[0] != "apps" {
+		t.Errorf("the crumb after esc: %q", crumb)
 	}
 	if f := foot(); f != footers[model.ScreenApps] {
 		t.Errorf("the footer after esc: %q", f)

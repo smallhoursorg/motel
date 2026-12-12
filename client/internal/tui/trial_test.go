@@ -148,9 +148,9 @@ func TestScrollingFootersSaySo(t *testing.T) {
 	// Who am I is longer than the window there, and ↓ scrolls it.
 	h := start(t, 60, 16, nil)
 	h.open(model.View{Screen: model.ScreenMe})
-	before := screenRows(h)[2].text
+	before := frameRows(h).page[0].text
 	h.press(tcell.KeyDown)
-	if after := screenRows(h)[2].text; after == before {
+	if after := frameRows(h).page[0].text; after == before {
 		t.Errorf("↓ on who am I at 60x16 did not scroll it: its first row stays %q", after)
 	}
 }
@@ -200,8 +200,7 @@ func TestHelpHangs(t *testing.T) {
 		for range 60 {
 			var off int
 			h.on(func() { off, _ = h.u.page.GetScrollOffset() })
-			rows := screenRows(h)
-			for i, r := range rows[2 : len(rows)-1] {
+			for i, r := range frameRows(h).page {
 				page[off+i] = r.text
 			}
 			h.press(tcell.KeyDown)
@@ -256,11 +255,11 @@ func TestHelpHangs(t *testing.T) {
 func TestOneApp(t *testing.T) {
 	h := start(t, 80, 24, func(f *demo.Fake) { f.Body("apps.json", `{"apps": [{"name": "blog"}]}`) })
 	h.open(model.View{Screen: model.ScreenApps})
-	if got := screenRows(h)[1].text; !strings.HasSuffix(got, " 1 app · 0 need a look · by attention") {
+	if got := frameRows(h).crumb.text; !strings.HasSuffix(got, " 1 app · 0 need a look · by attention") {
 		t.Errorf("the crumb is drawn %q", got)
 	}
 	h.press("/", "bl", tcell.KeyEnter)
-	if got := screenRows(h)[1].text; !strings.HasSuffix(got, " 1 of 1 app · 0 need a look · by attention") {
+	if got := frameRows(h).crumb.text; !strings.HasSuffix(got, " 1 of 1 app · 0 need a look · by attention") {
 		t.Errorf("under a filter, the crumb is drawn %q", got)
 	}
 }
@@ -291,7 +290,7 @@ func TestColonRemedyFirst(t *testing.T) {
 	for _, w := range []int{60, 80} {
 		h := start(t, w, 16, nil)
 		h.press(":", "bogus", tcell.KeyEnter)
-		if got := screenRows(h)[1].text; !strings.HasPrefix(got, "? lists the : views") {
+		if got := frameRows(h).crumb.text; !strings.HasPrefix(got, "? lists the : views") {
 			t.Errorf("%d columns: the crumb's row is drawn %q", w, got)
 		}
 	}
@@ -310,11 +309,11 @@ func TestRefusedRecordCutMarked(t *testing.T) {
 			f.Set("blog@nosuch", &model.Failure{Kind: model.FailForbidden, Message: demo.Host + ` refused this (HTTP 403) and did not say what it needs; the box says: "` + long + `". ` + "`motel whoami` lists the roles you hold from here."})
 		})
 		h.open(record("blog", "nosuch"))
-		rows := screenRows(h)
-		if got := rows[2]; !strings.HasPrefix(got.text, demo.Host+" refused this (HTTP 403)") || got.last != "…" || got.end != sz[0] {
+		page := frameRows(h).page
+		if got := page[0]; !strings.HasPrefix(got.text, demo.Host+" refused this (HTTP 403)") || got.last != "…" || got.end != sz[0] {
 			t.Errorf("%dx%d: the refusal's row is drawn %q, ending %q at %d", sz[0], sz[1], got.text, got.last, got.end)
 		}
-		if got := rows[3].text; strings.Contains(got, `\u`) {
+		if got := page[1].text; strings.Contains(got, `\u`) {
 			t.Errorf("%dx%d: the refusal goes on to the next row: %q", sz[0], sz[1], got)
 		}
 	}
@@ -342,12 +341,12 @@ func TestUploadInFlight(t *testing.T) {
 		for _, sz := range [][2]int{{60, 16}, {80, 24}} {
 			h := start(t, sz[0], sz[1], func(f *demo.Fake) { f.Body("status/api.json", c.body) })
 			h.open(model.View{Screen: model.ScreenApps})
-			rows := screenRows(h)
-			if got := rows[1].text; !strings.Contains(got, " 12 apps · 5 need a look · ") {
+			frame := frameRows(h)
+			if got := frame.crumb.text; !strings.Contains(got, " 12 apps · 5 need a look · ") {
 				t.Errorf("%s %dx%d: the crumb is drawn %q", c.name, sz[0], sz[1], got)
 			}
 			var row string
-			for _, r := range rows[2:] {
+			for _, r := range frame.page {
 				if f := strings.Fields(r.text); len(f) > 2 && f[1] == "api" && !strings.Contains(r.text, "(seen") {
 					row = r.text
 				}
@@ -357,7 +356,7 @@ func TestUploadInFlight(t *testing.T) {
 			}
 			// The strip shows its first reason: under a filter, api's.
 			h.press("/", "api", tcell.KeyEnter)
-			if strip := screenRows(h)[2].text; !strings.HasPrefix(strip, "⟳ api") || !strings.Contains(strip, c.strip) {
+			if strip := frameRows(h).page[0].text; !strings.HasPrefix(strip, "⟳ api") || !strings.Contains(strip, c.strip) {
 				t.Errorf("%s %dx%d: the strip says %q, want %q", c.name, sz[0], sz[1], strip, c.strip)
 			}
 			h.open(app("api"))
@@ -391,16 +390,16 @@ func TestFirstDeployInFlight(t *testing.T) {
 		for _, sz := range [][2]int{{60, 16}, {80, 24}} {
 			h := start(t, sz[0], sz[1], func(f *demo.Fake) { f.Body("status/api.json", body) })
 			h.open(app("api"))
-			rows := screenRows(h)
-			if got, want := rows[2].text, "api has no version yet: a deploy of it is in flight."; got != want {
+			page := frameRows(h).page
+			if got, want := page[0].text, "api has no version yet: a deploy of it is in flight."; got != want {
 				t.Errorf("%s %dx%d: the sentence is drawn %q, want %q", name, sz[0], sz[1], got, want)
 			}
-			if got, want := rows[3].text, "deploying   4c2d9e7b1a05 soaking · started 25s ago (14:12"; !strings.HasPrefix(got, want) {
+			if got, want := page[1].text, "deploying   4c2d9e7b1a05 soaking · started 25s ago (14:12"; !strings.HasPrefix(got, want) {
 				t.Errorf("%s %dx%d: the row under it is drawn %q, want it to begin %q", name, sz[0], sz[1], got, want)
 			}
 			h.open(model.View{Screen: model.ScreenApps})
 			var row string
-			for _, r := range screenRows(h)[2:] {
+			for _, r := range frameRows(h).page {
 				if f := strings.Fields(r.text); len(f) > 2 && f[1] == "api" {
 					row = r.text
 				}
@@ -455,12 +454,12 @@ func TestCountsOfOne(t *testing.T) {
 				}
 			})
 			h.open(model.View{Screen: model.ScreenApps})
-			rows := screenRows(h)
-			if got := rows[1].text; !strings.HasSuffix(got, c.crumb) {
+			frame := frameRows(h)
+			if got := frame.crumb.text; !strings.HasSuffix(got, c.crumb) {
 				t.Errorf("%s %dx%d: the crumb is drawn %q, want it to end %q", c.name, sz[0], sz[1], got, c.crumb)
 			}
 			// At 60 columns the strip's row is cut at the window's edge.
-			if got := rows[2].text; got != c.strip && (rows[2].last != "…" || !strings.HasPrefix(c.strip, strings.TrimSuffix(got, "…"))) {
+			if got := frame.page[0].text; got != c.strip && (frame.page[0].last != "…" || !strings.HasPrefix(c.strip, strings.TrimSuffix(got, "…"))) {
 				t.Errorf("%s %dx%d: the strip is drawn %q, want %q", c.name, sz[0], sz[1], got, c.strip)
 			}
 		}
@@ -487,12 +486,12 @@ func TestDeployAfterAFailure(t *testing.T) {
 	for _, sz := range [][2]int{{60, 16}, {80, 24}} {
 		h := start(t, sz[0], sz[1], func(f *demo.Fake) { f.Body("status/shop.json", body) })
 		h.open(model.View{Screen: model.ScreenApps})
-		rows := screenRows(h)
-		if got := rows[1].text; !strings.Contains(got, " 12 apps · 5 need a look · ") {
+		frame := frameRows(h)
+		if got := frame.crumb.text; !strings.Contains(got, " 12 apps · 5 need a look · ") {
 			t.Errorf("%dx%d: the crumb is drawn %q", sz[0], sz[1], got)
 		}
 		var row string
-		for _, r := range rows[3:] {
+		for _, r := range frame.page[1:] {
 			if f := strings.Fields(r.text); len(f) > 2 && f[1] == "shop" {
 				row = r.text
 			}
@@ -501,8 +500,9 @@ func TestDeployAfterAFailure(t *testing.T) {
 			t.Errorf("%dx%d: the shop row is drawn %q, want ⟳, soaking and its failed newest deploy", sz[0], sz[1], row)
 		}
 		h.press("/", "shop", tcell.KeyEnter)
-		t.Logf("%dx%d:\n%s\n%s", sz[0], sz[1], screenRows(h)[2].text, row)
-		if strip := screenRows(h)[2].text; !strings.HasPrefix(strip, "⟳ shop         deploying") {
+		strip := frameRows(h).page[0].text
+		t.Logf("%dx%d:\n%s\n%s", sz[0], sz[1], strip, row)
+		if !strings.HasPrefix(strip, "⟳ shop         deploying") {
 			t.Errorf("%dx%d: the strip says %q, want the deploy in flight", sz[0], sz[1], strip)
 		}
 	}
@@ -539,10 +539,10 @@ func TestRowVersionInFlight(t *testing.T) {
 		for _, sz := range [][2]int{{60, 16}, {80, 24}} {
 			h := start(t, sz[0], sz[1], func(f *demo.Fake) { f.Body("status/api.json", c.body) })
 			h.open(model.View{Screen: model.ScreenApps})
-			row := find(screenRows(h)[3:], "⟳ api ")
+			row := find(frameRows(h).page[1:], "⟳ api ")
 			h.press("/", "api", tcell.KeyEnter)
-			rows := screenRows(h)
-			strip := rows[2].text
+			drawn := frameRows(h).page[0]
+			strip := drawn.text
 			t.Logf("%s %dx%d:\n%s\n%s", c.name, sz[0], sz[1], strip, row)
 			if !strings.HasPrefix(row, "⟳ api ") || !strings.Contains(row, " "+c.version+" ") {
 				t.Errorf("%s %dx%d: the api row is drawn %q, want VERSION %q", c.name, sz[0], sz[1], row, c.version)
@@ -550,7 +550,7 @@ func TestRowVersionInFlight(t *testing.T) {
 			if c.version[0] != '3' && strings.Contains(row, "3b8812aa0c4f") && c.name != "a relaunch" {
 				t.Errorf("%s %dx%d: the api row names the running version beside the phase: %q", c.name, sz[0], sz[1], row)
 			}
-			if want := "⟳ api          " + c.strip; strip != want && (rows[2].last != "…" || !strings.HasPrefix(want, strings.TrimSuffix(strip, "…"))) {
+			if want := "⟳ api          " + c.strip; strip != want && (drawn.last != "…" || !strings.HasPrefix(want, strings.TrimSuffix(strip, "…"))) {
 				t.Errorf("%s %dx%d: the strip says %q, want %q", c.name, sz[0], sz[1], strip, want)
 			}
 		}
@@ -559,7 +559,7 @@ func TestRowVersionInFlight(t *testing.T) {
 	for _, sz := range [][2]int{{60, 16}, {80, 24}} {
 		h := start(t, sz[0], sz[1], nil)
 		h.open(model.View{Screen: model.ScreenApps})
-		row := find(screenRows(h)[3:], "  blog ")
+		row := find(frameRows(h).page[1:], "  blog ")
 		t.Logf("no deploy %dx%d:\n%s", sz[0], sz[1], row)
 		if !strings.Contains(row, " 7c1e55d0a913 ") || strings.Contains(row, "→") {
 			t.Errorf("no deploy %dx%d: the blog row is drawn %q", sz[0], sz[1], row)

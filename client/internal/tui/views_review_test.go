@@ -208,7 +208,8 @@ func TestFailureSentenceWrapped(t *testing.T) {
 				h.now = h.now.Add(model.MeAlways)
 				h.press(tcell.KeyCtrlR)
 			}
-			rows := screenRows(h)[2:]
+			frame := frameRows(h)
+			rows := frame.page
 			name := c.name + " at " + strconv.Itoa(w)
 			at := -1
 			for i, r := range rows {
@@ -233,7 +234,7 @@ func TestFailureSentenceWrapped(t *testing.T) {
 			if len(parts) < 2 {
 				t.Errorf("%s: the sentence is on one row: %q", name, parts[0])
 			}
-			for _, r := range rows {
+			for _, r := range screenRows(h)[frame.crumbY+1:] {
 				if r.end > w {
 					t.Errorf("%s: a row past the window: %q", name, r.text)
 				}
@@ -322,8 +323,7 @@ func TestMeAndBoxFitTheWindow(t *testing.T) {
 			for range 40 {
 				var off int
 				h.on(func() { off, _ = h.u.page.GetScrollOffset() })
-				rows := screenRows(h)
-				for i, r := range rows[2 : len(rows)-1] {
+				for i, r := range frameRows(h).page {
 					page[off+i] = r
 				}
 				h.press(tcell.KeyDown)

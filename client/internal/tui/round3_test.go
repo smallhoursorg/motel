@@ -89,7 +89,7 @@ func TestRefusedAtTheSmallest(t *testing.T) {
 			var off int
 			h.on(func() { off, _ = h.u.page.GetScrollOffset() })
 			rows = screenRows(h)
-			for i, r := range rows[2 : len(rows)-1] {
+			for i, r := range frameRows(h).page {
 				page[off+i] = r.text
 			}
 			h.press(tcell.KeyDown)
@@ -236,7 +236,7 @@ func TestStopHelpAtTheSmallest(t *testing.T) {
 			var off int
 			h.on(func() { off, _ = h.u.page.GetScrollOffset() })
 			rows = screenRows(h)
-			for i, r := range rows[2 : len(rows)-1] {
+			for i, r := range frameRows(h).page {
 				page[off+i] = r.text
 				if r.end > 60 {
 					t.Errorf("%s: a row past the window: %q", name, r.text)
@@ -292,7 +292,7 @@ func TestHelpAtTheSmallest(t *testing.T) {
 			var off int
 			h.on(func() { off, _ = h.u.page.GetScrollOffset() })
 			rows = screenRows(h)
-			for i, r := range rows[2 : len(rows)-1] {
+			for i, r := range frameRows(h).page {
 				page[off+i] = r.text
 				if r.end > 60 {
 					t.Errorf("%s: a row past the window: %q", c.name, r.text)

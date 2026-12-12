@@ -22,7 +22,7 @@ func TestLogsScreen(t *testing.T) {
 	if v := h.top(); v.Screen != model.ScreenLogs || v.App != "blog" {
 		t.Fatalf("l opened %+v", v)
 	}
-	if rows := screenRows(h); !strings.HasPrefix(rows[1].text, "apps › blog › logs") || !strings.Contains(h.screen(), "── following: a read every 2 s") {
+	if !strings.HasPrefix(frameRows(h).crumb.text, "apps › blog › logs") || !strings.Contains(h.screen(), "── following: a read every 2 s") {
 		t.Errorf("the logs screen:\n%s", h.screen())
 	}
 	h.press("k")

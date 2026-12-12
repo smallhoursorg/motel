@@ -31,7 +31,7 @@ func TestWideSummaryCut(t *testing.T) {
 	h.walk(6*time.Minute, model.Job{})
 	h.now = h.now.Add(10 * time.Minute)
 	h.press("/", "app", tcell.KeyEnter)
-	crumb := screenRows(h)[1]
+	crumb := frameRows(h).crumb
 	if !strings.Contains(crumb.text, "200 of 200 apps · 200 need a look · ") || !strings.Contains(crumb.text, " stale · by") || crumb.end > 60 {
 		t.Fatalf("the crumb is drawn %q, to cell %d", crumb.text, crumb.end)
 	}

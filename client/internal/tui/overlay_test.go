@@ -53,6 +53,47 @@ func screenRows(h *harness) (rows []drawnRow) {
 	return rows
 }
 
+// drawnFrame is the screen's rows read from its cells, each where the
+// frame last laid out its widget: the crumb's row (the : line's while
+// it is open) and the page under it, as tall as the frame leaves it.
+// Tests find the crumb and the page through it, not by counting rows
+// from the top, so a row the frame gains above them changes no test.
+type drawnFrame struct {
+	crumb drawnRow
+	// crumbY is the crumb's row on the screen.
+	crumbY int
+	page   []drawnRow
+}
+
+// frameRows reads the frame as drawnFrame says, the places from the
+// widgets' rectangles as tview set them in the last frame drawn. It
+// fails the test when that frame was not laid out at the window's
+// size: below the smallest window none is, and a resize is laid out
+// only at the next frame, so the rectangles would name rows that hold
+// something else. The before-draw hook sets u.w and u.h at every
+// frame, laid out or not.
+func frameRows(h *harness) (f drawnFrame) {
+	h.t.Helper()
+	var w, hgt, drawnW, drawnH int
+	done := make(chan struct{})
+	h.u.App.QueueUpdate(func() {
+		defer close(done)
+		w, hgt = h.scr.Size()
+		_, f.crumbY, _, _ = h.u.row2.GetRect()
+		_, top, _, rows := h.u.body.GetRect()
+		drawnW, drawnH = h.u.w, h.u.h
+		f.crumb = cellRow(h.scr, f.crumbY, 0, w)
+		for y := top; y < top+rows; y++ {
+			f.page = append(f.page, cellRow(h.scr, y, 0, w))
+		}
+	})
+	<-done
+	if w < minW || hgt < minH || drawnW != w || drawnH != hgt {
+		h.t.Fatalf("the frame is not laid out at this %dx%d window (the last frame was drawn at %dx%d): it is laid out only at %dx%d or more, and after a resize only from the next frame drawn", w, hgt, drawnW, drawnH, minW, minH)
+	}
+	return f
+}
+
 // overlayCells is the open overlay's rows inside its border, read from
 // the screen's own cells.
 func overlayCells(h *harness) (rows []drawnRow) {

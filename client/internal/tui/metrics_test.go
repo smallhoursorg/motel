@@ -47,8 +47,8 @@ func TestMetricsScreen(t *testing.T) {
 		if v := h.top(); v.Screen != model.ScreenMetrics || v.Range != rng {
 			t.Fatalf("t showed %+v, want %s", v, rng)
 		}
-		if rows := screenRows(h); !strings.HasPrefix(rows[1].text, "apps › blog › metrics "+rng) {
-			t.Errorf("the crumb is %q", rows[1].text)
+		if crumb := frameRows(h).crumb.text; !strings.HasPrefix(crumb, "apps › blog › metrics "+rng) {
+			t.Errorf("the crumb is %q", crumb)
 		}
 	}
 	if got := h.seriesReads(); strings.Join(got, " ") != "1h 24h 7d 14d" {
@@ -56,8 +56,11 @@ func TestMetricsScreen(t *testing.T) {
 	}
 	h.press("t")
 	golden(t, "metrics-blog-24h-60x16", h.screen())
-	rows := screenRows(h)
-	if !strings.HasPrefix(rows[5].text, "memory") || !strings.HasPrefix(rows[13].text, "        +") || !strings.Contains(rows[13].text, "^") {
+	// The plot is fitted to the page: its axis is the page's last row but
+	// one, the times under it.
+	page := frameRows(h).page
+	axis := page[len(page)-2].text
+	if !strings.HasPrefix(page[3].text, "memory") || !strings.HasPrefix(axis, "        +") || !strings.Contains(axis, "^") {
 		t.Errorf("the first plot is not whole, with its marks, at 60x16:\n%s", h.screen())
 	}
 	h.now = h.now.Add(model.AgainAfter)

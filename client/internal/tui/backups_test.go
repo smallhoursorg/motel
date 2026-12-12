@@ -24,9 +24,8 @@ func TestBackupsKeptAfterAFailedReadSaysSo(t *testing.T) {
 	h.fake.Set("backups", &model.Failure{Kind: model.FailNoAnswer, Message: "no answer"})
 	h.now = h.now.Add(model.BoxEvery + time.Second)
 	h.pump()
-	s := h.screen()
-	rows := strings.Split(s, "\n")
-	if len(rows) < 3 || !strings.HasPrefix(rows[1], ":backups") || !strings.Contains(rows[1], "the last read failed") || !strings.Contains(s, "not healthy, the box says") {
+	s, crumb := h.screen(), frameRows(h).crumb.text
+	if !strings.HasPrefix(crumb, ":backups") || !strings.Contains(crumb, "the last read failed") || !strings.Contains(s, "not healthy, the box says") {
 		t.Errorf("after a read that got no answer, the screen:\n%s", s)
 	}
 }

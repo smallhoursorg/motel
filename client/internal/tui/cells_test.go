@@ -162,7 +162,7 @@ func TestTitleAndCrumbInCells(t *testing.T) {
 				y                 int
 			}{
 				{"the title", "✖ 2 firing · motel · deploy.example.com · v0.7.0 │ " + c.drawn + " · viewer of the box", "live · 0s ago", 0},
-				{"the crumb", "apps › " + c.drawn, "as of 14:12:40 UTC · 0s ago", 1},
+				{"the crumb", "apps › " + c.drawn, "as of 14:12:40 UTC · 0s ago", frameRows(h).crumbY},
 			} {
 				r := screenRows(h)[row.y]
 				if !strings.HasSuffix(r.text, " "+row.right) || r.end != w {
