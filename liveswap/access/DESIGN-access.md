@@ -876,7 +876,7 @@ access's examples:
 
 Any act by a person; a role beyond `viewer`, `logs` and `health`; every box-level read but
 the box's status, who am I, the list of apps, backups, alerts,
-rules and health; the `health` role in whoami's roles; the nonce store; a
+rules and health; the nonce store; a
 read held back from a new network (the announcements tell, and never
 gate); people on a box with no
 `box` block or no `box_webhook` site, or on any name but the box's

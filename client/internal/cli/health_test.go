@@ -21,6 +21,7 @@ func hostileHealth() wire.Health {
 		{ID: wire.HealthMoteldRelease, State: wire.HealthOK, ReadAt: &read, Says: "running 0.9.0; installed 0.9.0 " + hostile[3]},
 		{ID: wire.HealthClock, State: wire.HealthCouldNotTell, Says: "not read yet " + hostile[5] + hostile[6], Do: hostile[7]},
 		{ID: wire.HealthFailedUnits, State: "fine", ReadAt: &read, Says: "none " + hostile[8] + hostile[9]},
+		{ID: "uptime", State: wire.HealthFact, ReadAt: &read, Says: "up 3 days"},
 		{ID: "disk_space", State: wire.HealthOK, ReadAt: &read, Says: strings.Repeat("s", 300) + strings.Repeat(" ", 60) + "ok  forged " + hostile[2] + hostile[4]},
 	}
 	return wire.Health{At: at, Rows: rows}
@@ -54,6 +55,7 @@ func TestBoxHealth(t *testing.T) {
 	for _, want := range []string{
 		"127.0.0.1 says of itself (at 2026-12-12 13:00:05 UTC):\n",
 		"\nfailed units      not known: \"fine\" read",
+		"\n\"uptime\"          fact            read",
 		"\n\"disk_space\"      ok",
 		"\nclock             could not tell  not read yet\n",
 		"This is the box's own claim",

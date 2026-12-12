@@ -72,7 +72,7 @@ box {
   (`motel box health`), and nothing else: no app, not the box's status.
   No other grant reads it, and it is held on the box alone. Read [what
   a health reader reads](#what-a-health-reader-reads) before you give
-  it. `motel whoami` does not list it.
+  it.
 - A `signer` line's ed25519 key is already that signer's key as a
   person: `alice` above needs no `person` line, only a `grant`. Once
   the block names anyone in a `person` or `grant` line, every signer
@@ -197,7 +197,7 @@ signed:
 | `/_motel/health` | the box's own health, for a person with a `health` grant: [what a health reader reads](#what-a-health-reader-reads), row by row, each `ok`, `look` or `could_not_tell`, with when it was read. Experimental: the route and its JSON may change until a release's notes say otherwise |
 | `/_motel/alerts` | every alert the box's Alertmanager holds, for a viewer of the box: as for an app's, and with each the app it names and its instance (a path, a certificate's name, another site's); and every silence that is active or waits to start: its matchers, when it starts and ends, who made it and why (the operator's own words). Not the heartbeat, the test alert or the deploy mute itself, nor the two about a person's key (below), and no expired silence. At most 500 alerts, the newest, and 200 silences, the active ones and then the soonest to start, with `more_alerts` or `more_silences` when the box held more; past 4 MiB of what Alertmanager holds, `unanswered` ([monitor.md](monitor.md#more-alerts-than-motel-reads)). Up to 5 s old |
 
-The last eight rows, from `/_motel/backups` on, are on each release
+The last nine rows, from `/_motel/backups` on, are on each release
 after v0.8.0. A box at v0.8.0 answers each of them `404`, `{"error":"not
 found"}`, to a person it admits; `/_motel/series` is newer than the
 others, and a box whose moteld is older than it answers it so too;

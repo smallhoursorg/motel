@@ -265,7 +265,8 @@ exit 5, as for any read. `metrics` with no app is a usage error, exit
 `box health` reads `GET /_motel/health`, for a person with a `health`
 grant (docs/people.md, "What a health reader reads"). A row a line:
 its name (`reboot`, `moteld release`, `clock`, `failed units`), its
-state (`ok`, `look`, `could not tell`) and when it was read; then the
+state (`ok`, `look`, `could not tell`, or `fact` for a row told and
+not judged) and when it was read; then the
 box's sentence on a `says` line and its command on a `do` line, each
 capped. A row's id and state are held to `^[a-z][a-z0-9_]{0,31}$`, or
 the answer is not moteld's, exit 3; one the client does not know is
@@ -466,7 +467,7 @@ words a box writes (`needs` one of `viewer`, `logs`, `deployer`, `key`; `scope`
 `app` or `box`) is said from those two alone, and names no app; any
 other 403, one naming a role a later motel adds among them, is said as
 a refusal that did not say what it needs, with the box's `error`, if
-any, quoted as the box's. `whoami` lists `viewer` and `logs` as words,
+any, quoted as the box's. `whoami` lists `viewer`, `logs` and `health` as words,
 and any other role a box names quoted, as the box's word. The box's words are never the client's own: a value
 it prints in a sentence is held to the grammar the box holds it to, or
 quoted by the one quoting function (`termtext.Quote`: cut at 200

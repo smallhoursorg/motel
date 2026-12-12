@@ -54,6 +54,7 @@ var healthStates = map[string]string{
 	wire.HealthOK:           "ok",
 	wire.HealthLook:         "look",
 	wire.HealthCouldNotTell: "could not tell",
+	wire.HealthFact:         "fact",
 }
 
 // healthView names the host asked for. A row's head is the client's

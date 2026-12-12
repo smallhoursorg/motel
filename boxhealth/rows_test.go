@@ -75,7 +75,7 @@ func newFake(t *testing.T) *fake {
 			return fakeConn{f.sys}, nil
 		},
 		appsFailed: func(context.Context) ([]string, error) { return nil, nil },
-		synced:     func() (bool, error) { return true, nil },
+		maxError:   func() (time.Duration, error) { return 400 * time.Millisecond, nil },
 		kernel:     func() (string, error) { return "6.12.118+deb13-cloud-arm64", nil },
 		release:    "v0.9.0",
 		logger:     func() *zap.Logger { return zap.New(core) },
@@ -111,48 +111,45 @@ func (f failing) Open(name string) (fs.File, error) {
 }
 
 func TestReboot(t *testing.T) {
+	const none = "none waits; kernel 6.12.118+deb13-cloud-arm64 runs, and none in /lib/modules sorts after it"
 	for _, c := range []struct {
 		name  string
 		set   func(f *fake)
 		state string
 		says  string
 	}{
-		{"none", func(*fake) {}, wire.HealthOK, "none waits; kernel 6.12.118+deb13-cloud-arm64 runs"},
+		{"none", func(*fake) {}, wire.HealthOK, none},
 		{"asked for", func(f *fake) {
 			f.files["run/reboot-required"] = &fstest.MapFile{ModTime: now.Add(-50 * time.Hour)}
 			f.files["run/reboot-required.pkgs"] = &fstest.MapFile{Data: []byte("libc6\nlibc6\nsystemd\n")}
-		}, wire.HealthLook, "a reboot waits since 2026-12-10 11:00 UTC: for 2 packages (libc6, systemd)"},
+		}, wire.HealthLook, "a reboot waits: /run/reboot-required, last written 2026-12-10 11:00 UTC, names 2 packages (libc6, systemd)"},
 		{"asked for, no list", func(f *fake) {
 			f.files["run/reboot-required"] = &fstest.MapFile{ModTime: now.Add(-time.Hour)}
-		}, wire.HealthLook, "/run/reboot-required is there"},
+		}, wire.HealthLook, "a reboot waits: /run/reboot-required, last written 2026-12-12 12:00 UTC"},
 		{"a newer kernel", func(f *fake) {
-			f.files["lib/modules/6.12.121+deb13-cloud-arm64/modules.dep"] = &fstest.MapFile{ModTime: now.Add(-3 * time.Hour)}
-		}, wire.HealthLook, "since 2026-12-12 10:00 UTC: kernel 6.12.121+deb13-cloud-arm64 is installed, 6.12.118+deb13-cloud-arm64 runs"},
-		{"an older kernel, another flavour, and a removed one's leftovers", func(f *fake) {
+			f.files["lib/modules/6.12.121+deb13-cloud-arm64/modules.dep"] = &fstest.MapFile{}
+		}, wire.HealthLook, "a reboot waits: kernel 6.12.121+deb13-cloud-arm64 is installed, 6.12.118+deb13-cloud-arm64 runs"},
+		{"an older kernel, and a removed one's leftovers", func(f *fake) {
 			f.files["lib/modules/6.12.100+deb13-cloud-arm64/modules.dep"] = &fstest.MapFile{}
-			f.files["lib/modules/6.12.121+deb13-arm64/modules.dep"] = &fstest.MapFile{}
 			f.files["lib/modules/6.12.122+deb13-cloud-arm64/updates/dkms/x.ko"] = &fstest.MapFile{}
-		}, wire.HealthOK, "none waits"},
+		}, wire.HealthOK, none},
 		{"no /lib/modules", func(f *fake) {
 			delete(f.files, "lib/modules/6.12.118+deb13-cloud-arm64/modules.dep")
-		}, wire.HealthOK, "none waits"},
+		}, wire.HealthOK, none},
 		{"a reboot scheduled", func(f *fake) {
 			f.files["run/systemd/shutdown/scheduled"] = &fstest.MapFile{Data: []byte("USEC=1797150000000000\nWARN_WALL=1\nMODE=reboot\n")}
-		}, wire.HealthOK, "none waits; kernel 6.12.118+deb13-cloud-arm64 runs; a reboot is scheduled for 2026-12-13 08:20 UTC"},
+		}, wire.HealthOK, none + "; a reboot is scheduled for 2026-12-13 08:20 UTC"},
 		{"waiting, and scheduled", func(f *fake) {
 			f.files["run/reboot-required"] = &fstest.MapFile{ModTime: now.Add(-time.Hour)}
 			f.files["run/systemd/shutdown/scheduled"] = &fstest.MapFile{Data: []byte("USEC=1797150000000000\nMODE=reboot\n")}
-		}, wire.HealthLook, "is there; a reboot is scheduled for 2026-12-13 08:20 UTC"},
+		}, wire.HealthLook, "last written 2026-12-12 12:00 UTC; a reboot is scheduled for 2026-12-13 08:20 UTC"},
 		{"a mode no word", func(f *fake) {
 			f.files["run/systemd/shutdown/scheduled"] = &fstest.MapFile{Data: []byte("USEC=1797150000000000\nMODE=\x1b[2J\n")}
 		}, wire.HealthOK, "a shutdown is scheduled"},
 		{"the kernel unread", func(f *fake) { f.h.kernel = func() (string, error) { return "", errors.New("uname") } }, wire.HealthCouldNotTell, "could not read the running kernel: uname"},
 		{"/run unreadable", func(f *fake) { f.h.root = failing{f.files, "run/reboot-required"} }, wire.HealthCouldNotTell, "could not read /run/reboot-required: open run/reboot-required: permission denied"},
 		{"the schedule unreadable", func(f *fake) { f.h.root = failing{f.files, "run/systemd/shutdown/scheduled"} }, wire.HealthCouldNotTell, "could not read /run/systemd/shutdown/scheduled"},
-		{"/lib/modules unreadable", func(f *fake) { f.h.root = failing{f.files, "lib/modules"} }, wire.HealthCouldNotTell, "could not compare the running kernel with /lib/modules: open lib/modules: permission denied"},
-		{"a running kernel with no version to compare", func(f *fake) {
-			f.h.kernel = func() (string, error) { return "6.13-rc7-amd64", nil }
-		}, wire.HealthCouldNotTell, "could not compare the running kernel with /lib/modules: kernel 6.13-rc7-amd64: no version to compare"},
+		{"/lib/modules unreadable", func(f *fake) { f.h.root = failing{f.files, "lib/modules"} }, wire.HealthCouldNotTell, "could not read /lib/modules: open lib/modules: permission denied"},
 	} {
 		f := newFake(t)
 		c.set(f)
@@ -160,30 +157,49 @@ func TestReboot(t *testing.T) {
 	}
 }
 
-// TestKernelParts: a newer kernel of the flavour is found whether the
-// ABI number is in the version (Debian 13) or before the flavour
-// (Debian 12, Ubuntu).
-func TestKernelParts(t *testing.T) {
-	for _, c := range []struct{ running, installed string }{
-		{"6.12.118+deb13-cloud-arm64", "6.12.121+deb13-cloud-arm64"},
-		{"6.1.0-28-amd64", "6.1.0-29-amd64"},
-		{"6.14.0-24-generic", "6.14.0-27-generic"},
-		{"6.8.0-45-generic-64k", "6.8.0-47-generic-64k"},
+// TestNewerKernel: the kernel that sorts last, as dpkg orders versions,
+// whatever the shape of the names; a running kernel newer than every
+// one installed is no reboot.
+func TestNewerKernel(t *testing.T) {
+	for _, c := range []struct {
+		running   string
+		installed []string
+		want      string
+	}{
+		{"6.12.118+deb13-cloud-arm64", []string{"6.12.121+deb13-cloud-arm64", "6.12.100+deb13-cloud-arm64"}, "6.12.121+deb13-cloud-arm64"},
+		{"6.1.0-28-amd64", []string{"6.1.0-29-amd64"}, "6.1.0-29-amd64"},
+		{"6.14.0-24-generic", []string{"6.14.0-27-generic"}, "6.14.0-27-generic"},
+		{"6.8.0-45-generic-64k", []string{"6.8.0-47-generic-64k"}, "6.8.0-47-generic-64k"},
+		{"6.16+deb14-amd64", []string{"6.16.3+deb14-amd64"}, "6.16.3+deb14-amd64"},
+		{"6.13-rc7-amd64", []string{"6.14.0-1-amd64"}, "6.14.0-1-amd64"},
+		{"6.12.38+deb13-amd64", []string{"6.13-amd64"}, "6.13-amd64"},
+		{"6.16.3+deb14-amd64", []string{"6.16+deb14-amd64", "6.15.9+deb14-amd64"}, ""},
+		{"my-own-kernel", []string{"extramodules"}, ""},
 	} {
 		f := newFake(t)
-		f.h.kernel = func() (string, error) { return c.running, nil }
-		f.files["lib/modules/"+c.running+"/modules.dep"] = &fstest.MapFile{}
-		f.files["lib/modules/"+c.installed+"/modules.dep"] = &fstest.MapFile{}
-		f.files["lib/modules/6.99.0-1-lowlatency-64k/modules.dep"] = &fstest.MapFile{}
-		got, _, err := f.h.newestKernel(c.running)
-		if err != nil || got != c.installed {
-			t.Errorf("%s: %q %v, want %s", c.running, got, err, c.installed)
+		delete(f.files, "lib/modules/6.12.118+deb13-cloud-arm64/modules.dep")
+		for _, k := range append(c.installed, c.running) {
+			f.files["lib/modules/"+k+"/modules.dep"] = &fstest.MapFile{}
+		}
+		got, err := f.h.newerKernel(c.running)
+		if err != nil || got != c.want {
+			t.Errorf("%s: %q %v, want %q", c.running, got, err, c.want)
 		}
 	}
-	for _, name := range []string{"extramodules", "6.1", "-generic"} {
-		if _, _, ok := kernelParts(name); ok {
-			t.Errorf("%s: read as a kernel", name)
+}
+
+// TestVersionCompare: dpkg's order (dpkg --compare-versions).
+func TestVersionCompare(t *testing.T) {
+	for _, c := range [][2]string{
+		{"1.0~rc1", "1.0"}, {"1.0", "1.0+b1"}, {"1.0", "1.0.1"}, {"1.0", "1.0a"},
+		{"1.0-1", "1.0.1"}, {"1.9", "1.10"}, {"1.01", "1.2"}, {"6.16+deb14", "6.16.3+deb14"},
+	} {
+		if versionCompare(c[0], c[1]) >= 0 || versionCompare(c[1], c[0]) <= 0 {
+			t.Errorf("%s is not before %s", c[0], c[1])
 		}
+	}
+	if versionCompare("1.002", "1.2") != 0 {
+		t.Error("1.002 and 1.2 differ")
 	}
 }
 
@@ -213,10 +229,14 @@ func TestMoteldRelease(t *testing.T) {
 
 func TestClock(t *testing.T) {
 	f := newFake(t)
-	want(t, "synchronised", f.h.clock(), wire.HealthOK, "synchronised")
-	f.h.synced = func() (bool, error) { return false, nil }
-	want(t, "not", f.h.clock(), wire.HealthLook, "not synchronised")
-	f.h.synced = func() (bool, error) { return false, errors.New("operation not permitted") }
+	want(t, "synchronised", f.h.clock(), wire.HealthOK, "synchronised: the kernel's maximum error is under 16 s")
+	f.h.maxError = func() (time.Duration, error) { return 16 * time.Second, nil }
+	r := f.h.clock()
+	want(t, "not synchronised", r, wire.HealthLook, "not synchronised: the kernel's maximum error is 16 s")
+	if r.do != "on the box: timedatectl" {
+		t.Errorf("do: %q", r.do)
+	}
+	f.h.maxError = func() (time.Duration, error) { return 0, errors.New("operation not permitted") }
 	want(t, "unread", f.h.clock(), wire.HealthCouldNotTell, "could not ask the kernel: operation not permitted")
 }
 
@@ -235,8 +255,8 @@ func TestFailedUnits(t *testing.T) {
 		{"none", nil, nil, nil, nil, wire.HealthOK, "none", ""},
 		{"the system's", []string{"motel-backup.service", "a.service"}, nil, nil, nil, wire.HealthLook, "failed: the system's 2 units (a.service, motel-backup.service)", "systemctl --failed"},
 		{"many", []string{"a1", "a2", "a3", "a4", "a5", "a6", "a7"}, nil, nil, nil, wire.HealthLook, "a5 and 2 more", "systemctl --failed"},
-		{"the apps'", nil, nil, []string{"motel-app-blog-v3.service"}, nil, wire.HealthLook, "the apps' 1 unit (motel-app-blog-v3.service)", "-M motel@ --failed"},
-		{"the system unread, an app failed", nil, errors.New("bus"), []string{"x.service"}, nil, wire.HealthLook, "(x.service); the system's could not be read", "-M motel@"},
+		{"the apps'", nil, nil, []string{"motel-app-blog-v3.service"}, nil, wire.HealthLook, "the apps' 1 unit (motel-app-blog-v3.service)", "runuser -u motel -- env XDG_RUNTIME_DIR=/run/user/$(id -u motel) systemctl --user --failed"},
+		{"the system unread, an app failed", nil, errors.New("bus"), []string{"x.service"}, nil, wire.HealthLook, "(x.service); the system's could not be read", "systemctl --user --failed"},
 		{"the system unread", nil, errors.New("bus"), nil, nil, wire.HealthCouldNotTell, "could not read the system's failed units: bus", "journalctl"},
 		{"the apps unread", nil, nil, nil, appsErr, wire.HealthCouldNotTell, "could not read the apps' failed units: no user manager", "journalctl"},
 	} {

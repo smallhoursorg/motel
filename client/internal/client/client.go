@@ -258,7 +258,7 @@ var (
 	// (box/proof/signers.go), at most 256 bytes.
 	nameRe = regexp.MustCompile(`^[A-Za-z0-9._@+-]{1,256}$`)
 	// roleRe is the shape of a role in a whoami's roles. A box grants
-	// two today, viewer and logs; the shape is wider so that a later
+	// three today, viewer, logs and health; the shape is wider so that a later
 	// motel's role does not make the whole answer unreadable, and a word
 	// that is neither is printed quoted, as the box's (cli's whoamiView).
 	roleRe = regexp.MustCompile(`^[a-z][a-z_-]{0,31}$`)
@@ -857,7 +857,7 @@ func hold(v any) string {
 		// to the Makefile's; the key and the box are compared, not
 		// printed. A role is held to its shape, which is wider than the
 		// roles a box grants, and printed as a word only when it is one
-		// of them, viewer or logs (roleRe).
+		// of them, viewer, logs or health (roleRe).
 		if !nameRe.MatchString(a.Name) {
 			return "its name is not one a box takes"
 		}

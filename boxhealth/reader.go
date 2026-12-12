@@ -33,6 +33,11 @@ type pace struct {
 	first, every, bound time.Duration
 }
 
+// lookAgain is when a row read as look is read again: a look may be a
+// moment's, such as a clock not yet synchronised after a boot or a
+// package mid-install.
+const lookAgain = 5 * time.Minute
+
 // The rows' paces. Every read is of files, the bus, dpkg-query or the
 // kernel's clock; a bound lets two reads be missed.
 var paces = map[string]pace{
@@ -95,6 +100,9 @@ func (r *Reader) next() (string, time.Time) {
 func (r *Reader) dueLocked(id string) time.Time {
 	p := paces[id]
 	if s, ok := r.rows[id]; ok {
+		if s.state == wire.HealthLook {
+			return s.at.Add(lookAgain)
+		}
 		return s.at.Add(p.every)
 	}
 	return r.started.Add(p.first)
@@ -116,7 +124,7 @@ func (r *Reader) check(id string) {
 		res = r.h.failedUnits(ctx)
 	}
 	r.mu.Lock()
-	r.rows[id] = stored{result: res, at: r.h.now()}
+	r.rows[id] = stored{result: res, at: r.h.now().Round(0)}
 	r.mu.Unlock()
 }
 
@@ -126,7 +134,9 @@ func (r *Reader) check(id string) {
 func (r *Reader) Health() wire.Health {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	now := r.h.now()
+	// On the wall clock, as read_at is: after a pause or a clock step a
+	// row's age is the one its read_at shows.
+	now := r.h.now().Round(0)
 	out := wire.Health{At: now.UTC().Truncate(time.Second), Rows: make([]wire.HealthRow, 0, len(wire.HealthRows))}
 	for _, id := range wire.HealthRows {
 		s, ok := r.rows[id]

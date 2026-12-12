@@ -86,6 +86,9 @@ func TestHealthRoute(t *testing.T) {
 	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != http.StatusOK || len(got.Rows) != 2 || got.Rows[0].State != wire.HealthLook {
 		t.Fatalf("the health reader: %d %s", w.Code, w.Body)
 	}
+	if cc := w.Header().Get("Cache-Control"); cc != "private, no-store" {
+		t.Errorf("the health reader: Cache-Control %q", cc)
+	}
 	wantNoMotelHeader(t, w)
 	// The health reader reads nothing else of the box's, and no app.
 	for _, target := range []string{"/_motel/backups", "/_motel/alerts", "/_motel/rules", "/_motel/series", "/demo", "/_motel/apps/demo/logs"} {

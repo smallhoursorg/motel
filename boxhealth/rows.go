@@ -56,52 +56,79 @@ func (h *host) packageStatus(ctx context.Context, pkg string) (string, error) {
 
 func isNotExist(err error) bool { return errors.Is(err, fs.ErrNotExist) }
 
-// kernelParts splits a kernel release into its version, every number
-// before its flavour, and the flavour, the trailing words that are not
-// all digits, which a newer kernel of the same kind shares:
-// 6.12.118+deb13-cloud-arm64 is [6 12 118 13] and cloud-arm64,
-// 6.8.0-45-generic-64k is [6 8 0 45] and generic-64k.
-func kernelParts(release string) ([]int, string, bool) {
-	words := strings.Split(release, "-")
-	i := len(words)
-	for i > 1 && strings.Trim(words[i-1], "0123456789") != "" {
-		i--
+// versionCompare orders two versions as dpkg does (verrevcmp in dpkg's
+// lib/dpkg/version.c): runs of digits by value, and between them each
+// character, a letter before any other, ~ before all and the end.
+func versionCompare(a, b string) int {
+	at := func(s string, i int) byte {
+		if i < len(s) {
+			return s[i]
+		}
+		return 0
 	}
-	head := strings.Join(words[:i], "-")
-	nums := number.FindAllString(head, -1)
-	if len(nums) < 3 || !strings.HasPrefix(head, nums[0]+".") {
-		return nil, "", false
+	digit := func(c byte) bool { return c >= '0' && c <= '9' }
+	order := func(c byte) int {
+		switch {
+		case digit(c), c == 0:
+			return 0
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z':
+			return int(c)
+		case c == '~':
+			return -1
+		}
+		return int(c) + 256
 	}
-	v := make([]int, len(nums))
-	for j, n := range nums {
-		v[j], _ = strconv.Atoi(n)
+	i, j := 0, 0
+	for i < len(a) || j < len(b) {
+		for (i < len(a) && !digit(a[i])) || (j < len(b) && !digit(b[j])) {
+			if ac, bc := order(at(a, i)), order(at(b, j)); ac != bc {
+				return ac - bc
+			}
+			i, j = i+1, j+1
+		}
+		for at(a, i) == '0' {
+			i++
+		}
+		for at(b, j) == '0' {
+			j++
+		}
+		first := 0
+		for digit(at(a, i)) && digit(at(b, j)) {
+			if first == 0 {
+				first = int(a[i]) - int(b[j])
+			}
+			i, j = i+1, j+1
+		}
+		if digit(at(a, i)) {
+			return 1
+		}
+		if digit(at(b, j)) {
+			return -1
+		}
+		if first != 0 {
+			return first
+		}
 	}
-	return v, strings.Join(words[i:], "-"), true
+	return 0
 }
-
-var number = regexp.MustCompile(`\d+`)
 
 // token is a word another program wrote that a row may carry as it is.
 var token = regexp.MustCompile(`^[a-z][a-z-]{0,15}$`)
 
-// reboot is the reboot row: whether a reboot waits, since when and for
-// what, and a shutdown already scheduled. unattended-upgrades' kernel
-// hook writes /run/reboot-required; a kernel newer than the running one
-// is also read from /lib/modules, which a kernel installed by hand
-// leaves too.
+// reboot is the reboot row: whether a reboot waits and for what, and a
+// shutdown already scheduled. /run/reboot-required is written by the
+// packages that need one; a kernel in /lib/modules that sorts after the
+// running one is read too, since a kernel installed by hand writes no
+// file.
 func (h *host) reboot() result {
 	const row = wire.HealthReboot
 	var why []string
-	var since time.Time
-	note := func(t time.Time) {
-		if since.IsZero() || t.Before(since) {
-			since = t
-		}
-	}
 	fi, err := h.stat("/run/reboot-required")
 	switch {
 	case err == nil:
-		note(fi.ModTime())
+		// Each package that asks touches the file again, so its time is
+		// the last ask, not the first.
+		w := "/run/reboot-required, last written " + stamp(fi.ModTime())
 		if b, err := h.readFile("/run/reboot-required.pkgs"); err == nil {
 			var pkgs []string
 			for _, p := range strings.Fields(string(b)) {
@@ -110,12 +137,10 @@ func (h *host) reboot() result {
 				}
 			}
 			if len(pkgs) > 0 {
-				why = append(why, "for "+countOf(pkgs, "package"))
+				w += ", names " + countOf(pkgs, "package")
 			}
 		}
-		if len(why) == 0 {
-			why = append(why, "/run/reboot-required is there")
-		}
+		why = append(why, w)
 	case !isNotExist(err):
 		return h.couldNotTell(row, "could not read /run/reboot-required", err)
 	}
@@ -124,23 +149,22 @@ func (h *host) reboot() result {
 	if err != nil {
 		return h.couldNotTell(row, "could not read the running kernel", err)
 	}
-	newest, at, err := h.newestKernel(running)
+	newer, err := h.newerKernel(running)
 	if err != nil {
-		return h.couldNotTell(row, "could not compare the running kernel with /lib/modules", err)
+		return h.couldNotTell(row, "could not read /lib/modules", err)
 	}
-	if newest != "" {
-		note(at)
-		why = append(why, "kernel "+newest+" is installed, "+running+" runs")
+	if newer != "" {
+		why = append(why, "kernel "+newer+" is installed, "+running+" runs")
 	}
 
 	scheduled, err := h.scheduledShutdown()
 	if err != nil {
 		return h.couldNotTell(row, "could not read /run/systemd/shutdown/scheduled", err)
 	}
-	if len(why) == 0 {
-		return ok("none waits; kernel " + running + " runs" + scheduled)
+	if len(why) > 0 {
+		return look("a reboot waits: "+strings.Join(why, "; ")+scheduled, doReboot)
 	}
-	return look("a reboot waits since "+stamp(since)+": "+strings.Join(why, "; ")+scheduled, doReboot)
+	return ok("none waits; kernel " + running + " runs, and none in /lib/modules sorts after it" + scheduled)
 }
 
 const doReboot = "on the box, as root: systemctl reboot"
@@ -173,34 +197,31 @@ func (h *host) scheduledShutdown() (string, error) {
 	return "; a " + mode + " is scheduled for " + stamp(when), nil
 }
 
-// newestKernel is the newest kernel of the running one's flavour in
-// /lib/modules when it is newer than the running one, and when it came.
-// A kernel counts when its modules.dep is there: a kernel package's
-// removal deletes it, and may leave the directory.
-func (h *host) newestKernel(running string) (string, time.Time, error) {
-	bestV, flavour, ok := kernelParts(running)
-	if !ok {
-		return "", time.Time{}, fmt.Errorf("kernel %s: no version to compare", running)
-	}
+// newerKernel is the kernel in /lib/modules that sorts last, as dpkg
+// orders versions, when it sorts after the running one. A kernel counts
+// when its modules.dep is there: a kernel package's removal deletes it,
+// and may leave the directory.
+func (h *host) newerKernel(running string) (string, error) {
 	entries, err := fs.ReadDir(h.root, "lib/modules")
 	if isNotExist(err) {
-		return "", time.Time{}, nil
+		return "", nil
 	}
 	if err != nil {
-		return "", time.Time{}, err
+		return "", err
 	}
-	best := ""
-	var at time.Time
+	newest := running
 	for _, e := range entries {
-		v, f, ok := kernelParts(e.Name())
-		if !ok || f != flavour || slices.Compare(v, bestV) <= 0 {
+		if versionCompare(e.Name(), newest) <= 0 {
 			continue
 		}
-		if fi, err := fs.Stat(h.root, "lib/modules/"+e.Name()+"/modules.dep"); err == nil {
-			best, bestV, at = e.Name(), v, fi.ModTime()
+		if _, err := fs.Stat(h.root, "lib/modules/"+e.Name()+"/modules.dep"); err == nil {
+			newest = e.Name()
 		}
 	}
-	return best, at, nil
+	if newest == running {
+		return "", nil
+	}
+	return newest, nil
 }
 
 // moteldRelease is the moteld release row: the one running against the
@@ -227,17 +248,24 @@ func (h *host) moteldRelease(ctx context.Context) result {
 	return ok("running " + running + "; installed " + installed)
 }
 
-// clock is the clock row.
+// clock is the clock row, judged as systemd's ntp_synced() judges
+// "System clock synchronized": by the kernel's maximum error alone, under
+// 16 s, which the kernel caps it at. STA_UNSYNC is not read: chrony
+// without rtcsync leaves it set on a synchronised clock.
 func (h *host) clock() result {
-	synced, err := h.synced()
+	maxErr, err := h.maxError()
 	if err != nil {
 		return h.couldNotTell(wire.HealthClock, "could not ask the kernel", err)
 	}
-	if !synced {
-		return look("not synchronised, the kernel says", "on the box: timedatectl timesync-status")
+	if maxErr >= 16*time.Second {
+		return look("not synchronised: the kernel's maximum error is 16 s", "on the box: timedatectl")
 	}
-	return ok("synchronised, the kernel says")
+	return ok("synchronised: the kernel's maximum error is under 16 s")
 }
+
+// doAppsFailed reaches the apps' manager by its private socket, as
+// liveswap does, so it needs no user bus (dbus-user-session).
+const doAppsFailed = "on the box, as root: runuser -u motel -- env XDG_RUNTIME_DIR=/run/user/$(id -u motel) systemctl --user --failed"
 
 // failedUnits is the failed units row: the system manager's, and the
 // apps' manager's.
@@ -258,7 +286,7 @@ func (h *host) failedUnits(ctx context.Context) result {
 			slices.Sort(system)
 			parts = append(parts, "the system's "+countOf(system, "unit"))
 		} else {
-			do = "on the box, as root: systemctl --user -M motel@ --failed"
+			do = doAppsFailed
 		}
 		if len(apps) > 0 {
 			parts = append(parts, "the apps' "+countOf(apps, "unit"))

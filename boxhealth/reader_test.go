@@ -74,14 +74,34 @@ func TestSchedule(t *testing.T) {
 	if id, at := r.next(); at.Sub(now) != 30*time.Second || id != wire.HealthRows[0] {
 		t.Errorf("first: %s at %v", id, at)
 	}
-	f.h.synced = func() (bool, error) { t.Fatal("a request read the clock"); return false, nil }
+	f.h.maxError = func() (time.Duration, error) { t.Fatal("a request read the clock"); return 0, nil }
 	r.Health()
-	f.h.synced = func() (bool, error) { return true, nil }
+	f.h.maxError = func() (time.Duration, error) { return 16 * time.Second, nil }
 	for _, id := range wire.HealthRows {
 		r.check(id)
 	}
+	// The clock's look is read again in 5 minutes, the rest hourly.
+	if id, at := r.next(); at.Sub(now) != 5*time.Minute || id != wire.HealthClock {
+		t.Errorf("next: %s at %v", id, at)
+	}
+	f.h.maxError = func() (time.Duration, error) { return 0, nil }
+	clock = now.Add(5 * time.Minute)
+	r.check(wire.HealthClock)
 	if _, at := r.next(); at.Sub(now) != time.Hour {
 		t.Errorf("next at %v", at)
+	}
+}
+
+// TestWallClock: a row's age is judged on the wall clock, as its
+// read_at: the monotonic reading time.Now carries, which a VM's pause
+// or a clock step leaves behind the wall, is not kept.
+func TestWallClock(t *testing.T) {
+	f := newFake(t)
+	f.h.now = time.Now
+	r := &Reader{h: f.h, rows: map[string]stored{}, started: time.Now()}
+	r.check(wire.HealthClock)
+	if s := r.rows[wire.HealthClock]; s.at != s.at.Round(0) {
+		t.Errorf("kept a monotonic reading: %v", s.at)
 	}
 }
 
@@ -89,7 +109,7 @@ func TestSchedule(t *testing.T) {
 // with the error, and the row carries the error clipped.
 func TestCouldNotTellIsSaid(t *testing.T) {
 	f := newFake(t)
-	f.h.synced = func() (bool, error) { return false, errorString(strings.Repeat("x", 500)) }
+	f.h.maxError = func() (time.Duration, error) { return 0, errorString(strings.Repeat("x", 500)) }
 	r := f.h.clock()
 	if len(r.says) > 200 || !strings.HasSuffix(r.says, "…") {
 		t.Errorf("not clipped: %d", len(r.says))

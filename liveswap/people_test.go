@@ -434,9 +434,9 @@ func TestWhoamiAndApps(t *testing.T) {
 // it. A logs grant lists its apps on GET /_motel/apps as a viewer grant
 // does.
 func TestWhoamiRoles(t *testing.T) {
-	lara, lars, gus := accesstest.Ed25519(), accesstest.Ed25519(), accesstest.SKEd25519()
+	lara, lars, gus, hal := accesstest.Ed25519(), accesstest.Ed25519(), accesstest.SKEd25519(), accesstest.Ed25519()
 	var l access.Lines
-	for name, k := range map[string]accesstest.Key{"lara": lara, "lars": lars, "gus": gus} {
+	for name, k := range map[string]accesstest.Key{"lara": lara, "lars": lars, "gus": gus, "hal": hal} {
 		key, err := access.ParsePerson([]string{name, k.Type(), k.B64()})
 		if err != nil {
 			t.Fatal(err)
@@ -453,6 +453,8 @@ func TestWhoamiRoles(t *testing.T) {
 		{"gus", "viewer", "box"},
 		{"gus", "logs", "app", "blog"},
 		{"gus", "viewer", "app", "alpha"},
+		{"gus", "health", "box"},
+		{"hal", "health", "box", "from", "198.51.100.0/24"},
 	} {
 		g, err := access.ParseGrant(args)
 		if err != nil {
@@ -479,8 +481,9 @@ func TestWhoamiRoles(t *testing.T) {
 		{lara, "lara", inside, []string{"viewer app:demo", "logs app:demo"}, []string{"demo"}},
 		{lara, "lara", outside, []string{"viewer app:demo"}, []string{"demo"}},
 		{lars, "lars", outside, []string{"logs app:demo"}, []string{"demo"}},
-		{gus, "gus", inside, []string{"viewer box", "logs box", "viewer app:alpha", "viewer app:blog", "logs app:blog", "logs app:zeta"}, []string{"blog", "demo"}},
-		{gus, "gus", outside, []string{"viewer box", "viewer app:alpha", "viewer app:blog", "logs app:blog", "logs app:zeta"}, []string{"blog", "demo"}},
+		{gus, "gus", inside, []string{"viewer box", "logs box", "health box", "viewer app:alpha", "viewer app:blog", "logs app:blog", "logs app:zeta"}, []string{"blog", "demo"}},
+		{gus, "gus", outside, []string{"viewer box", "health box", "viewer app:alpha", "viewer app:blog", "logs app:blog", "logs app:zeta"}, []string{"blog", "demo"}},
+		{hal, "hal", inside, []string{"health box"}, []string{}},
 	} {
 		get := func(target string) *httptest.ResponseRecorder {
 			req := httptest.NewRequest(http.MethodGet, "http://"+personBox+target, nil)

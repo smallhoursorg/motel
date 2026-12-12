@@ -30,8 +30,8 @@ type host struct {
 	// appsFailed are the apps' manager's failed units
 	// (liveswap.FailedAppUnits).
 	appsFailed func(ctx context.Context) ([]string, error)
-	// synced is whether the kernel's clock is synchronised.
-	synced func() (bool, error)
+	// maxError is the kernel's maximum error of its clock.
+	maxError func() (time.Duration, error)
 	// kernel is the running kernel's release.
 	kernel func() (string, error)
 	// release is the running moteld's.
@@ -66,13 +66,13 @@ func (r *Reader) SetAppsFailed(f func(ctx context.Context) ([]string, error)) { 
 
 func realHost(release string) *host {
 	return &host{
-		now:     time.Now,
-		root:    os.DirFS("/"),
-		run:     runProgram,
-		systemd: dialSystem,
-		synced:  adjtimexSynced,
-		kernel:  kernelRelease,
-		release: release,
+		now:      time.Now,
+		root:     os.DirFS("/"),
+		run:      runProgram,
+		systemd:  dialSystem,
+		maxError: adjtimexMaxError,
+		kernel:   kernelRelease,
+		release:  release,
 		appsFailed: func(context.Context) ([]string, error) {
 			return nil, errors.New("no reader of the apps' manager is installed")
 		},

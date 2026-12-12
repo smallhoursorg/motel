@@ -20,8 +20,8 @@ type HealthRow struct {
 	// ID names the row: one of the HealthID values below. A later box
 	// may add a row; a client shows an ID it does not know by its word.
 	ID string `json:"id" text:"moteld"`
-	// State is HealthOK, HealthLook or HealthCouldNotTell. A client
-	// reads a word it does not know as not knowing.
+	// State is HealthOK, HealthLook, HealthCouldNotTell or HealthFact.
+	// A client reads a word it does not know as not knowing.
 	State string `json:"state" text:"moteld"`
 	// ReadAt is when the row was last read; absent before its first
 	// read. A row older than its bound is sent as HealthCouldNotTell.
@@ -34,11 +34,13 @@ type HealthRow struct {
 	Do string `json:"do,omitempty" text:"moteld"`
 }
 
-// The states of a row.
+// The states of a row. A fact is told and not judged: neither ok nor
+// look, and it carries no Do.
 const (
 	HealthOK           = "ok"
 	HealthLook         = "look"
 	HealthCouldNotTell = "could_not_tell"
+	HealthFact         = "fact"
 )
 
 // The rows, in the order they are sent.

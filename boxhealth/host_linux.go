@@ -1,18 +1,19 @@
 package boxhealth
 
-import "golang.org/x/sys/unix"
+import (
+	"time"
 
-// adjtimexSynced asks the kernel, as adjtimex(2) with no change asked
-// for, which any account may: the clock is synchronised when the
-// kernel says neither TIME_ERROR nor STA_UNSYNC, as timedatectl's
-// "System clock synchronized" does.
-func adjtimexSynced() (bool, error) {
+	"golang.org/x/sys/unix"
+)
+
+// adjtimexMaxError asks the kernel, as adjtimex(2) with no change asked
+// for, which any account may, for its clock's maximum error.
+func adjtimexMaxError() (time.Duration, error) {
 	var tx unix.Timex
-	state, err := unix.Adjtimex(&tx)
-	if err != nil {
-		return false, err
+	if _, err := unix.Adjtimex(&tx); err != nil {
+		return 0, err
 	}
-	return state != unix.TIME_ERROR && tx.Status&unix.STA_UNSYNC == 0, nil
+	return time.Duration(tx.Maxerror) * time.Microsecond, nil
 }
 
 func kernelRelease() (string, error) {

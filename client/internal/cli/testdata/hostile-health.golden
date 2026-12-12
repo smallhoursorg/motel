@@ -9,6 +9,8 @@ clock             could not tell  not read yet
     do    fake ::error::file=x::owned
 failed units      not known: "fine" read 2026-12-12 12:40 UTC
     says  none bad utf8 ��marks alm\u061c lrm\u200e rlm\u200f
+"uptime"          fact            read 2026-12-12 12:40 UTC
+    says  up 3 days
 "disk_space"      ok              read 2026-12-12 12:40 UTC
     says  ssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssssss…[cut]
 This is the box's own claim, only as honest as the box.
