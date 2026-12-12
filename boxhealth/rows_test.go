@@ -133,16 +133,21 @@ func TestReboot(t *testing.T) {
 			f.files["lib/modules/6.12.100+deb13-cloud-arm64/modules.dep"] = &fstest.MapFile{}
 			f.files["lib/modules/6.12.122+deb13-cloud-arm64/updates/dkms/x.ko"] = &fstest.MapFile{}
 		}, wire.HealthOK, none},
-		{"no /lib/modules", func(f *fake) {
+		// With no kernel to compare, the row does not say none waits.
+		{"no kernel in /lib/modules", func(f *fake) {
 			delete(f.files, "lib/modules/6.12.118+deb13-cloud-arm64/modules.dep")
-		}, wire.HealthOK, none},
+		}, wire.HealthCouldNotTell, "kernel 6.12.118+deb13-cloud-arm64 runs, and /lib/modules holds no kernel to compare it with"},
+		{"asked for, no kernel in /lib/modules", func(f *fake) {
+			delete(f.files, "lib/modules/6.12.118+deb13-cloud-arm64/modules.dep")
+			f.files["run/reboot-required"] = &fstest.MapFile{ModTime: now.Add(-time.Hour)}
+		}, wire.HealthLook, "a reboot waits: /run/reboot-required, last written 2026-12-12 12:00 UTC"},
 		{"a reboot scheduled", func(f *fake) {
 			f.files["run/systemd/shutdown/scheduled"] = &fstest.MapFile{Data: []byte("USEC=1797150000000000\nWARN_WALL=1\nMODE=reboot\n")}
 		}, wire.HealthOK, none + "; a reboot is scheduled for 2026-12-13 08:20 UTC"},
 		{"waiting, and scheduled", func(f *fake) {
 			f.files["run/reboot-required"] = &fstest.MapFile{ModTime: now.Add(-time.Hour)}
 			f.files["run/systemd/shutdown/scheduled"] = &fstest.MapFile{Data: []byte("USEC=1797150000000000\nMODE=reboot\n")}
-		}, wire.HealthLook, "last written 2026-12-12 12:00 UTC; a reboot is scheduled for 2026-12-13 08:20 UTC"},
+		}, wire.HealthLook, "a reboot is scheduled for 2026-12-13 08:20 UTC; a reboot waits: /run/reboot-required, last written 2026-12-12 12:00 UTC"},
 		{"a mode no word", func(f *fake) {
 			f.files["run/systemd/shutdown/scheduled"] = &fstest.MapFile{Data: []byte("USEC=1797150000000000\nMODE=\x1b[2J\n")}
 		}, wire.HealthOK, "a shutdown is scheduled"},
@@ -157,6 +162,23 @@ func TestReboot(t *testing.T) {
 	}
 }
 
+// TestRebootFitsTheCap: the client cuts a row's sentence at 200
+// characters; a box with everything to say, on amd64's longer names,
+// says it within them, the schedule first.
+func TestRebootFitsTheCap(t *testing.T) {
+	f := newFake(t)
+	f.h.kernel = func() (string, error) { return "6.12.118+deb13-cloud-amd64", nil }
+	f.files["lib/modules/6.12.118+deb13-cloud-amd64/modules.dep"] = &fstest.MapFile{}
+	f.files["lib/modules/6.12.121+deb13-cloud-amd64/modules.dep"] = &fstest.MapFile{}
+	f.files["run/reboot-required"] = &fstest.MapFile{ModTime: now.Add(-time.Hour)}
+	f.files["run/reboot-required.pkgs"] = &fstest.MapFile{Data: []byte("linux-image-6.12.121+deb13-cloud-amd64\ndbus\n")}
+	f.files["run/systemd/shutdown/scheduled"] = &fstest.MapFile{Data: []byte("USEC=1797150000000000\nMODE=reboot\n")}
+	r := f.h.reboot()
+	if r.state != wire.HealthLook || len([]rune(r.says)) > 200 || !strings.HasPrefix(r.says, "a reboot is scheduled") {
+		t.Errorf("%d characters: %q", len([]rune(r.says)), r.says)
+	}
+}
+
 // TestNewerKernel: the kernel that sorts last, as dpkg orders versions,
 // whatever the shape of the names; a running kernel newer than every
 // one installed is no reboot.
@@ -167,6 +189,9 @@ func TestNewerKernel(t *testing.T) {
 		want      string
 	}{
 		{"6.12.118+deb13-cloud-arm64", []string{"6.12.121+deb13-cloud-arm64", "6.12.100+deb13-cloud-arm64"}, "6.12.121+deb13-cloud-arm64"},
+		// Debian 13's second upload of one upstream release.
+		{"6.12.115+deb13-arm64", []string{"6.12.115+deb13.1-arm64"}, "6.12.115+deb13.1-arm64"},
+		{"6.12.74+deb13-arm64", []string{"6.12.74+deb13+1-arm64"}, "6.12.74+deb13+1-arm64"},
 		{"6.1.0-28-amd64", []string{"6.1.0-29-amd64"}, "6.1.0-29-amd64"},
 		{"6.14.0-24-generic", []string{"6.14.0-27-generic"}, "6.14.0-27-generic"},
 		{"6.8.0-45-generic-64k", []string{"6.8.0-47-generic-64k"}, "6.8.0-47-generic-64k"},
@@ -181,18 +206,19 @@ func TestNewerKernel(t *testing.T) {
 		for _, k := range append(c.installed, c.running) {
 			f.files["lib/modules/"+k+"/modules.dep"] = &fstest.MapFile{}
 		}
-		got, err := f.h.newerKernel(c.running)
-		if err != nil || got != c.want {
-			t.Errorf("%s: %q %v, want %q", c.running, got, err, c.want)
+		got, kernels, err := f.h.newerKernel(c.running)
+		if err != nil || got != c.want || kernels != len(c.installed)+1 {
+			t.Errorf("%s: %q of %d %v, want %q", c.running, got, kernels, err, c.want)
 		}
 	}
 }
 
-// TestVersionCompare: dpkg's order (dpkg --compare-versions).
+// TestVersionCompare: dpkg --compare-versions's order.
 func TestVersionCompare(t *testing.T) {
 	for _, c := range [][2]string{
 		{"1.0~rc1", "1.0"}, {"1.0", "1.0+b1"}, {"1.0", "1.0.1"}, {"1.0", "1.0a"},
 		{"1.0-1", "1.0.1"}, {"1.9", "1.10"}, {"1.01", "1.2"}, {"6.16+deb14", "6.16.3+deb14"},
+		{"6.12.74+deb13-arm64", "6.12.74+deb13+1-arm64"}, {"1.0-1", "1.0-2"},
 	} {
 		if versionCompare(c[0], c[1]) >= 0 || versionCompare(c[1], c[0]) <= 0 {
 			t.Errorf("%s is not before %s", c[0], c[1])

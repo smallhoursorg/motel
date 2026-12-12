@@ -25,10 +25,15 @@ the client prints as neither ok nor look; none of these rows is one.
 
 | Row | Reads | Look when |
 |---|---|---|
-| `reboot` | `/run/reboot-required` (its modification time, the last package's ask) and `.pkgs`; the running kernel's release against each `/lib/modules/*` that holds a `modules.dep`, in dpkg's version order; `/run/systemd/shutdown/scheduled` | the file is there, or a kernel sorts after the running one. A scheduled shutdown is said in either state |
+| `reboot` | `/run/reboot-required` (its modification time, the last package's ask) and `.pkgs`; the running kernel's release against the name of each `/lib/modules/*` that holds a `modules.dep`, ordered as `dpkg --compare-versions` orders them, as Debian's GRUB picks the kernel it boots; `/run/systemd/shutdown/scheduled` | the file is there, or a kernel sorts after the running one. Beside the file no kernel is named. With no kernel in `/lib/modules` to compare, and no file, the row could not tell. A scheduled shutdown is said in either state, first in a look |
 | `moteld_release` | the release this process runs; `dpkg-query -W -f '${db:Status-Abbrev} ${Version}' moteld` | the two differ, or the package's state is not installed (the abbreviation's second letter not `i`) or carries an error flag |
 | `clock` | `adjtimex(2)`, no change asked for: the maximum error, as systemd's `ntp_synced()` reads it | the maximum error is 16 s, the kernel's cap |
 | `failed_units` | `ListUnitsFiltered(["failed"])` on the system manager and on the apps' manager (liveswap's connection) | either holds a failed unit; up to five named |
+
+The row compares release names, not builds: a kernel rebuilt under
+the running one's name is not seen. Each Debian 13 upload of the kernel
+takes a name of its own (6.12.115-1 is `6.12.115+deb13`, 6.12.115-2
+`6.12.115+deb13.1`), and is a directory of its own.
 
 The one program is `/usr/bin/dpkg-query`, by absolute path, with fixed
 arguments, `LC_ALL=C` and a 10 s timeout; a read is bounded at a

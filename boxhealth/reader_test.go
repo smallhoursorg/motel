@@ -92,6 +92,34 @@ func TestSchedule(t *testing.T) {
 	}
 }
 
+// TestClockStepsBack: after the wall clock steps back, every row read
+// later than the new now is read again at once, not when the clock
+// catches up with it.
+func TestClockStepsBack(t *testing.T) {
+	f := newFake(t)
+	clock := now
+	r := newReader(f, &clock)
+	for _, id := range wire.HealthRows {
+		r.check(id)
+	}
+	clock = now.Add(-2 * time.Hour)
+	read := map[string]bool{}
+	for range wire.HealthRows {
+		id, at := r.next()
+		if !at.Equal(clock) {
+			t.Fatalf("%s due at %v, want at once (%v)", id, at, clock)
+		}
+		r.check(id)
+		read[id] = true
+	}
+	if len(read) != len(wire.HealthRows) {
+		t.Errorf("read again: %v", read)
+	}
+	if _, at := r.next(); !at.Equal(clock.Add(time.Hour)) {
+		t.Errorf("then due at %v", at)
+	}
+}
+
 // TestWallClock: a row's age is judged on the wall clock, as its
 // read_at: the monotonic reading time.Now carries, which a VM's pause
 // or a clock step leaves behind the wall, is not kept.

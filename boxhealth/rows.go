@@ -56,10 +56,29 @@ func (h *host) packageStatus(ctx context.Context, pkg string) (string, error) {
 
 func isNotExist(err error) bool { return errors.Is(err, fs.ErrNotExist) }
 
-// versionCompare orders two versions as dpkg does (verrevcmp in dpkg's
-// lib/dpkg/version.c): runs of digits by value, and between them each
-// character, a letter before any other, ~ before all and the end.
+// versionCompare orders two kernel releases as dpkg --compare-versions
+// orders them, as Debian's GRUB picks the kernel it boots: the part
+// before the last "-" first, then the part after it (a release holds no
+// epoch).
 func versionCompare(a, b string) int {
+	cut := func(v string) (string, string) {
+		if i := strings.LastIndexByte(v, '-'); i >= 0 {
+			return v[:i], v[i+1:]
+		}
+		return v, ""
+	}
+	ua, ra := cut(a)
+	ub, rb := cut(b)
+	if c := verrevcmp(ua, ub); c != 0 {
+		return c
+	}
+	return verrevcmp(ra, rb)
+}
+
+// verrevcmp is dpkg's (lib/dpkg/version.c): runs of digits by value,
+// and between them each character, a letter before any other, ~ before
+// all and the end.
+func verrevcmp(a, b string) int {
 	at := func(s string, i int) byte {
 		if i < len(s) {
 			return s[i]
@@ -149,12 +168,18 @@ func (h *host) reboot() result {
 	if err != nil {
 		return h.couldNotTell(row, "could not read the running kernel", err)
 	}
-	newer, err := h.newerKernel(running)
+	newer, kernels, err := h.newerKernel(running)
 	if err != nil {
 		return h.couldNotTell(row, "could not read /lib/modules", err)
 	}
-	if newer != "" {
+	// Beside the file, which says a reboot waits already, a kernel is not
+	// named: the row is held under the client's cap.
+	switch {
+	case len(why) > 0:
+	case newer != "":
 		why = append(why, "kernel "+newer+" is installed, "+running+" runs")
+	case kernels == 0:
+		return h.couldNotTell(row, "kernel "+running+" runs, and /lib/modules holds no kernel to compare it with", nil)
 	}
 
 	scheduled, err := h.scheduledShutdown()
@@ -162,15 +187,22 @@ func (h *host) reboot() result {
 		return h.couldNotTell(row, "could not read /run/systemd/shutdown/scheduled", err)
 	}
 	if len(why) > 0 {
-		return look("a reboot waits: "+strings.Join(why, "; ")+scheduled, doReboot)
+		// A scheduled reboot first, so that a cut keeps it.
+		if scheduled != "" {
+			scheduled += "; "
+		}
+		return look(scheduled+"a reboot waits: "+strings.Join(why, "; "), doReboot)
+	}
+	if scheduled != "" {
+		scheduled = "; " + scheduled
 	}
 	return ok("none waits; kernel " + running + " runs, and none in /lib/modules sorts after it" + scheduled)
 }
 
 const doReboot = "on the box, as root: systemctl reboot"
 
-// scheduledShutdown is "; a <mode> is scheduled for <time>" when
-// systemd holds one (shutdown -r <time>), and "" when none.
+// scheduledShutdown is "a <mode> is scheduled for <time>" when systemd
+// holds one (shutdown -r <time>), and "" when none.
 func (h *host) scheduledShutdown() (string, error) {
 	b, err := h.readFile("/run/systemd/shutdown/scheduled")
 	if isNotExist(err) {
@@ -194,34 +226,35 @@ func (h *host) scheduledShutdown() (string, error) {
 	if when.IsZero() {
 		return "", nil
 	}
-	return "; a " + mode + " is scheduled for " + stamp(when), nil
+	return "a " + mode + " is scheduled for " + stamp(when), nil
 }
 
-// newerKernel is the kernel in /lib/modules that sorts last, as dpkg
-// orders versions, when it sorts after the running one. A kernel counts
-// when its modules.dep is there: a kernel package's removal deletes it,
-// and may leave the directory.
-func (h *host) newerKernel(running string) (string, error) {
+// newerKernel is the kernel in /lib/modules that sorts last when it
+// sorts after the running one, and how many kernels it compared. A
+// kernel counts when its modules.dep is there: a kernel package's
+// removal deletes it, and may leave the directory.
+func (h *host) newerKernel(running string) (string, int, error) {
 	entries, err := fs.ReadDir(h.root, "lib/modules")
 	if isNotExist(err) {
-		return "", nil
+		return "", 0, nil
 	}
 	if err != nil {
-		return "", err
+		return "", 0, err
 	}
-	newest := running
+	newest, kernels := running, 0
 	for _, e := range entries {
-		if versionCompare(e.Name(), newest) <= 0 {
+		if _, err := fs.Stat(h.root, "lib/modules/"+e.Name()+"/modules.dep"); err != nil {
 			continue
 		}
-		if _, err := fs.Stat(h.root, "lib/modules/"+e.Name()+"/modules.dep"); err == nil {
+		kernels++
+		if versionCompare(e.Name(), newest) > 0 {
 			newest = e.Name()
 		}
 	}
 	if newest == running {
-		return "", nil
+		return "", kernels, nil
 	}
-	return newest, nil
+	return newest, kernels, nil
 }
 
 // moteldRelease is the moteld release row: the one running against the

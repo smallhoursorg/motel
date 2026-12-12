@@ -167,8 +167,8 @@ still lets them read the app's status from anywhere.
 ### What a health reader reads
 
 moteld reads the box it runs on, as the motel user, every hour, and
-keeps what it found: whether a reboot waits, since when and for which
-packages or kernel, and a reboot already scheduled; the moteld release
+keeps what it found: whether a reboot waits and for which packages or
+kernel, and a reboot already scheduled; the moteld release
 running and the one installed; whether the kernel says the clock is
 synchronised; and the names of failed units, the system's and the
 apps'. A `health` grant reads that.

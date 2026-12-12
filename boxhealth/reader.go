@@ -86,10 +86,11 @@ func (r *Reader) loop() {
 func (r *Reader) next() (string, time.Time) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	now := r.h.now().Round(0)
 	var first string
 	var at time.Time
 	for _, id := range wire.HealthRows {
-		due := r.dueLocked(id)
+		due := r.dueLocked(id, now)
 		if first == "" || due.Before(at) {
 			first, at = id, due
 		}
@@ -97,9 +98,14 @@ func (r *Reader) next() (string, time.Time) {
 	return first, at
 }
 
-func (r *Reader) dueLocked(id string) time.Time {
+func (r *Reader) dueLocked(id string, now time.Time) time.Time {
 	p := paces[id]
 	if s, ok := r.rows[id]; ok {
+		// A read later than now is one the wall clock has stepped back
+		// past: it is read again at once.
+		if s.at.After(now) {
+			return now
+		}
 		if s.state == wire.HealthLook {
 			return s.at.Add(lookAgain)
 		}

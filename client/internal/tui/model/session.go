@@ -348,14 +348,15 @@ func (s *Session) Trusted() bool {
 	return !k && !b
 }
 
-// BoxViewer says whether whoami lists a role on the box, whichever
-// role: only then is the box screen offered.
+// BoxViewer says whether whoami lists viewer or logs on the box: only
+// then is the box screen offered. health on the box reads the box's
+// health alone.
 func (s *Session) BoxViewer() bool {
 	if !s.Trusted() {
 		return false
 	}
 	for _, r := range s.Me.V.Roles {
-		if r.Scope == "box" {
+		if r.Scope == "box" && (r.Role == "viewer" || r.Role == "logs") {
 			return true
 		}
 	}
