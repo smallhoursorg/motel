@@ -181,16 +181,20 @@ line wins. From the next run on, every line of the report is in the
 journal as well, and the log file is written as before:
 
 ```sh
-journalctl -t unattended-upgrade          # every run, the dry run included
-journalctl -t unattended-upgrade -p err   # the errors alone
+journalctl -t unattended-upgrade              # every run, the dry run included
+journalctl -t unattended-upgrade -p warning   # what needs a look: warnings and errors alone
 ```
 
 A run that installed something lists the packages after `Packages
-that will be upgraded:` and ends `All upgrades installed`; one that
-found nothing ends `No packages found that can be upgraded unattended
-and no pending auto-removals`. An error is a line at priority `err`,
-in red, such as `Lock could not be acquired (another package manager
-running?)`. Root reads it, and so does step 3's administrator, through
+that will be upgraded:` and ends `All upgrades installed`. A dry run
+logs the same two lines after `Option --dry-run given, *not*
+performing real actions`, and installs nothing. A run that found
+nothing ends `No packages found that can be upgraded unattended and no
+pending auto-removals`. A run that stopped short or left a package
+out logs a warning, such as `SIGTERM received, will stop` or `Package
+<name> has conffile prompt and needs to be upgraded manually`; an
+error, such as `Lock could not be acquired (another package manager
+running?)`, shows in red. Root reads it, and so does step 3's administrator, through
 `adm`, as it reads the log file. The way back is
 `rm /etc/apt/apt.conf.d/52unattended-upgrades-syslog`.
 
