@@ -202,7 +202,9 @@ func (h *host) moteldRelease(ctx context.Context) result {
 	}
 	st, installed, _ := strings.Cut(out, " ")
 	installed = strings.TrimSpace(installed)
-	if !strings.HasPrefix(st, "ii") {
+	// The abbreviation is the wanted state, the state and an error flag:
+	// a hold ("hi") is installed, and "iiR" needs reinstalling.
+	if len(st) != 2 || st[1] != 'i' {
 		return look("running "+running+"; dpkg says the package is "+strconv.Quote(strings.TrimSpace(st)), "on the box, as root: dpkg --audit")
 	}
 	// The package spells a pre-release with a tilde, which dpkg sorts
