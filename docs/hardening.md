@@ -190,10 +190,10 @@ that will be upgraded:` and says `All upgrades installed`. A dry run
 logs the same two lines after `Option --dry-run given, *not*
 performing real actions`, and installs nothing. A run that found
 nothing says `No packages found that can be upgraded unattended and
-no pending auto-removals`. Either run then names, at ordinary
-priority, each package it left behind, with the reason: `Package
-<name> is marked to be held back.` for one held with `apt-mark hold`,
-for example. A run that stopped short logs a warning, such as
+no pending auto-removals`. Every run but a dry run then names, at
+ordinary priority, each package it left behind, with the reason:
+`Package <name> is marked to be held back.` for one held with
+`apt-mark hold`, for example. A run that stopped short logs a warning, such as
 `SIGTERM received, will stop`, and so does a package left for you to
 upgrade by hand: `Package <name> has conffile prompt and needs to be
 upgraded manually`. An error, such as `Lock could not be acquired
