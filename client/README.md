@@ -49,6 +49,8 @@ motel box status                    the commit the box runs, its Caddyfile's dig
 motel box metrics [--range 1h|24h|7d|14d]
                                     the box's numbers over time, for a viewer of the box: every app's
                                     memory and cpu, moteld's own, requests, 5xx share, disk free
+motel box health                    what moteld last read of the box's own health, row by row,
+                                    for a person with a health grant
 motel backup status                 what the box says of its backups, for a viewer of the box: the box's own claim
 motel monitor alerts --app <app>    an app's alerts, as the box's Alertmanager holds them
 motel monitor alerts                what the box's Alertmanager holds, for a viewer of the box: every alert, and the silences
@@ -74,11 +76,12 @@ the screens' `:backups`, `:alerts`, `:rules` and `:metrics` (`g` on an
 app's screen), whose reads a box has on each release after v0.8.0
 only; and later still, `box metrics` and the box's metrics
 screen (`g` on the box screen, `:metrics`), whose read only a box with
-`GET /_motel/series` has. A later client asking a box at v0.8.0 for one of those reads is
+`GET /_motel/series` has; and later again, `box health`, whose read
+only a box with `GET /_motel/health` has. A later client asking a box at v0.8.0 for one of those reads is
 answered `404`: the command exits 6, and the screen says the box
 answered 404.
 
-Each command but `signer add` takes `--json`; `motel` alone, the screens, does not. `whoami`, `apps`, `backup status`, `monitor alerts`, `monitor rules`, `metrics`, `box metrics` and `logs` are asked with your own key
+Each command but `signer add` takes `--json`; `motel` alone, the screens, does not. `whoami`, `apps`, `backup status`, `monitor alerts`, `monitor rules`, `metrics`, `box metrics`, `box health` and `logs` are asked with your own key
 only: with `MOTEL_TOKEN` set, name the key with `--key` (else exit 2,
 nothing sent). `<app>` is a name, or the app's URL
 (`https://deploy.example.com/blog`, as `MOTEL_URL` holds it), which names
@@ -258,6 +261,17 @@ answer is one it does not know. A box older than the read answers 404,
 exit 6, and a person who is not a viewer of the box is refused, 403,
 exit 5, as for any read. `metrics` with no app is a usage error, exit
 2: the box's are `box metrics`.
+
+`box health` reads `GET /_motel/health`, for a person with a `health`
+grant (docs/people.md, "What a health reader reads"). A row a line:
+its name (`reboot`, `moteld release`, `clock`, `failed units`), its
+state (`ok`, `look`, `could not tell`) and when it was read; then the
+box's sentence on a `says` line and its command on a `do` line, each
+capped. A row's id and state are held to `^[a-z][a-z0-9_]{0,31}$`, or
+the answer is not moteld's, exit 3; one the client does not know is
+quoted and said as not known. It exits 0 whatever the rows say. A box
+older than the read answers 404, exit 6; a person without the grant
+is refused, 403, exit 5.
 
 `logs <app> [--lines 50|200|1000]` reads `GET /_motel/apps/<app>/logs`,
 for a person with a `logs` grant on the app or the box (docs/people.md,

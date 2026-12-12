@@ -43,6 +43,7 @@ var motelRoutes = []motelRoute{
 	{motelPrefix + "/whoami", access.BoxWhoami, nil, (*Handler).whoami},
 	{motelPrefix + "/apps", access.BoxApps, nil, (*Handler).apps},
 	{motelPrefix + "/backups", access.BoxBackups, nil, (*Handler).backups},
+	{motelPrefix + "/health", access.BoxHealth, nil, (*Handler).health},
 	{motelPrefix + "/alerts", access.BoxAlerts, nil, (*Handler).alerts},
 	{motelPrefix + "/rules", access.BoxRules, nil, (*Handler).rules},
 	{motelPrefix + "/series", access.BoxSeries, seriesKeys, (*Handler).boxSeries},

@@ -817,6 +817,16 @@ func hold(v any) string {
 		}
 	case *wire.Series:
 		return holdSeries(a)
+	case *wire.Health:
+		// What the client prints of the box's health as a word: each
+		// row's id and state, a word the client says as not known when
+		// it does not know it. A row's says and do are the box's text,
+		// labelled and capped.
+		for _, row := range a.Rows {
+			if !alertWordRe.MatchString(row.ID) || !alertWordRe.MatchString(row.State) {
+				return "a row's id or state in it is not a word"
+			}
+		}
 	case *wire.Logs:
 		// What the client prints of an app's lines as a word: kept, which a
 		// client reads as not knowing when it does not know it, and each
@@ -946,6 +956,7 @@ func (c *Client) forbidden(ans *Answer) *Failure {
 	needs := map[string]string{
 		"viewer":   "the viewer role on " + on,
 		"logs":     "the logs role on " + on,
+		"health":   "the health role on " + on,
 		"deployer": "a deploy token of " + on,
 		"key":      "a token your own key signs",
 	}[f.Needs]
@@ -1016,6 +1027,8 @@ func identity(v any) shape {
 		return shape{strs: []string{"store", "window"}, lists: []string{"panels"}}
 	case *wire.Logs:
 		return shape{strs: []string{"kept"}, lists: []string{"lines"}}
+	case *wire.Health:
+		return shape{lists: []string{"rows"}, times: []string{"at"}}
 	}
 	return shape{}
 }
