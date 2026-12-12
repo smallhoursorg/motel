@@ -60,8 +60,11 @@ type Lookup struct {
 }
 
 // gitsKey is git's user.signingkey when git signs with ssh and dir is
-// in a box repository, and "" otherwise. The repository's boxes are
-// listed last, and only for a key that would be taken.
+// in a box repository, and "" otherwise. A box repository here is one
+// whose top holds a directory named as a box's with a Caddyfile, a box
+// or one passed over as a box: which key signs does not turn on what
+// git ignores. The top is read last, and only for a key that would be
+// taken.
 func (l Lookup) gitsKey(ctx context.Context) (string, error) {
 	if local.GitConfig(ctx, l.Run, l.Dir, "gpg.format") != "ssh" {
 		return "", nil
@@ -70,13 +73,13 @@ func (l Lookup) gitsKey(ctx context.Context) (string, error) {
 	if v == "" {
 		return "", nil
 	}
-	_, ok, err := local.BoxRepo(ctx, l.Run, l.Dir)
+	held, err := local.HoldsBoxes(ctx, l.Run, l.Dir)
 	if err != nil {
 		// git's key is the one only in a box repository, and another
 		// key, the next in the order, would be a guess.
-		return "", fmt.Errorf("this repository's boxes could not be listed (%w), so motel cannot tell whether git's user.signingkey is your key here: name your key with --key or MOTEL_KEY", err)
+		return "", fmt.Errorf("this repository's top could not be read (%w), so motel cannot tell whether git's user.signingkey is your key here: name your key with --key or MOTEL_KEY", err)
 	}
-	if !ok {
+	if !held {
 		return "", nil
 	}
 	return v, nil

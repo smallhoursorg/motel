@@ -136,8 +136,8 @@ var ignoreDeadline = 5 * time.Second
 // BoxRepo finds the box repository dir is in. ok is false outside a
 // git repository, when git is not installed, and in a repository with
 // no box at its top, whose NotBoxes may still be set: only a box
-// repository says anything about which box, or which key, a command
-// means. err is a repository whose boxes could not be read, which may
+// repository says which box a command means (which key, HoldsBoxes
+// says). err is a repository whose boxes could not be read, which may
 // be a box repository or not.
 //
 // A box is a directory at the top, not a link, named as a host with a
@@ -148,34 +148,11 @@ var ignoreDeadline = 5 * time.Second
 // .git among them, makes it fetch one, and so run a program the
 // repository's config names.
 func BoxRepo(ctx context.Context, run Runner, dir string) (repo Repo, ok bool, err error) {
-	out, err := run.Output(ctx, Cmd{Name: "git", Args: []string{"rev-parse", "--show-toplevel"}, Dir: dir})
-	if err != nil {
-		return Repo{}, false, nil
-	}
-	top := strings.TrimSpace(string(out))
-	if top == "" {
-		return Repo{}, false, nil
-	}
-	entries, err := os.ReadDir(top)
-	if err != nil {
+	top, candidates, links, err := topDirs(ctx, run, dir)
+	if err != nil || top == "" {
 		return Repo{}, false, err
 	}
-	repo = Repo{Top: top}
-	var candidates []string
-	for _, e := range entries {
-		name := e.Name()
-		if !hostDir(name) || !regular(filepath.Join(top, name, "Caddyfile")) {
-			continue
-		}
-		// What holds a Caddyfile and is no directory is a link to one:
-		// passed over before git is asked, which refuses a path beyond
-		// a link, the whole question with it.
-		if !e.IsDir() {
-			repo.NotBoxes = append(repo.NotBoxes, name)
-			continue
-		}
-		candidates = append(candidates, name)
-	}
+	repo = Repo{Top: top, NotBoxes: links}
 	ignored, err := ignoredOf(ctx, run, dir, top, candidates)
 	if err != nil {
 		return Repo{}, false, err
@@ -207,6 +184,50 @@ func BoxRepo(ctx context.Context, run Runner, dir string) (repo Repo, ok bool, e
 		}
 	}
 	return repo, true, nil
+}
+
+// topDirs reads the top of the repository dir is in: its directories
+// named as a box's that hold a regular Caddyfile, and its links to such
+// directories, by name. top is "" outside a git repository and where
+// git is not installed; err is a top that cannot be read.
+func topDirs(ctx context.Context, run Runner, dir string) (top string, dirs, links []string, err error) {
+	out, err := run.Output(ctx, Cmd{Name: "git", Args: []string{"rev-parse", "--show-toplevel"}, Dir: dir})
+	if err != nil {
+		return "", nil, nil, nil
+	}
+	top = strings.TrimSpace(string(out))
+	if top == "" {
+		return "", nil, nil, nil
+	}
+	entries, err := os.ReadDir(top)
+	if err != nil {
+		return "", nil, nil, err
+	}
+	for _, e := range entries {
+		name := e.Name()
+		if !hostDir(name) || !regular(filepath.Join(top, name, "Caddyfile")) {
+			continue
+		}
+		// What holds a Caddyfile and is no directory is a link to one:
+		// passed over before git is asked, which refuses a path beyond
+		// a link, the whole question with it.
+		if e.IsDir() {
+			dirs = append(dirs, name)
+		} else {
+			links = append(links, name)
+		}
+	}
+	return top, dirs, links, nil
+}
+
+// HoldsBoxes says whether the top of the repository dir is in holds a
+// directory named as a box's with a regular Caddyfile: a box, or one
+// passed over as a box, because git ignores it or it is a link. git is
+// not asked which, so its exclude rules decide nothing here. err is a
+// top that cannot be read.
+func HoldsBoxes(ctx context.Context, run Runner, dir string) (bool, error) {
+	_, dirs, links, err := topDirs(ctx, run, dir)
+	return len(dirs)+len(links) > 0, err
 }
 
 // ignoredOf asks git which of names, directories at top, it ignores,

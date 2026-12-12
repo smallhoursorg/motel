@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -311,15 +312,14 @@ func (e exitStatus) ExitCode() int { return int(e) }
 
 // fakeRun answers git and ssh-add as a test sets them.
 type fakeRun struct {
-	// top is git's top level, where git ignores nothing, unless it
-	// cannot say (checkFails); checks counts its check-ignores.
-	top        string
-	checkFails bool
-	checks     int
-	config     map[string]string
-	agent      string
-	agentErr   error
-	agentAsks  int
+	// top is git's top level, where git ignores nothing; checks
+	// counts its check-ignores.
+	top       string
+	checks    int
+	config    map[string]string
+	agent     string
+	agentErr  error
+	agentAsks int
 }
 
 func (f *fakeRun) Output(_ context.Context, c local.Cmd) ([]byte, error) {
@@ -331,9 +331,6 @@ func (f *fakeRun) Output(_ context.Context, c local.Cmd) ([]byte, error) {
 		return []byte(f.top + "\n"), nil
 	case c.Name == "git" && c.Args[0] == "check-ignore":
 		f.checks++
-		if f.checkFails {
-			return nil, exitStatus(128)
-		}
 		return nil, exitStatus(1)
 	case c.Name == "git" && c.Args[0] == "config":
 		if v, ok := f.config[c.Args[2]]; ok {
@@ -463,27 +460,104 @@ func TestResolveGitsKeyItself(t *testing.T) {
 	}
 }
 
-// TestResolveGitUnlisted: in a repository whose boxes git cannot say,
-// git's user.signingkey may or may not be the key here, so a git that
-// signs with one is refused, naming why and what to do, and no other
-// key stands in. A git that signs no commit with ssh names no key, and
-// the order goes on, the boxes not looked for.
-func TestResolveGitUnlisted(t *testing.T) {
+// TestResolveGitTopUnread: git's user.signingkey is taken without
+// asking git which directories it ignores. A top level that cannot be
+// read may or may not hold a box, so a git that signs with ssh is
+// refused, naming why and what to do, and no other key stands in.
+func TestResolveGitTopUnread(t *testing.T) {
 	home, repo := t.TempDir(), t.TempDir()
 	write(t, filepath.Join(repo, testBox, "Caddyfile"), "")
-	write(t, filepath.Join(home, "git.pub"), lineOf(newSigner(t, "ed25519"))+"\n")
-	dflt := lineOf(newSigner(t, "ed25519"))
-	write(t, filepath.Join(home, ".ssh", "id_ed25519.pub"), dflt+"\n")
-	run := &fakeRun{top: repo, checkFails: true, config: map[string]string{"gpg.format": "ssh", "user.signingkey": filepath.Join(home, "git.pub")}}
+	git := lineOf(newSigner(t, "ed25519"))
+	write(t, filepath.Join(home, "git.pub"), git+"\n")
+	write(t, filepath.Join(home, ".ssh", "id_ed25519.pub"), lineOf(newSigner(t, "ed25519"))+"\n")
+	run := &fakeRun{top: repo, config: map[string]string{"gpg.format": "ssh", "user.signingkey": filepath.Join(home, "git.pub")}}
 	l := Lookup{Getenv: func(string) string { return "" }, Home: home, Dir: filepath.Join(repo, testBox), Run: run}
-	_, err := Resolve(context.Background(), l)
-	if err == nil || err.Error() != "this repository's boxes could not be listed (git check-ignore: exit status 128), so motel cannot tell whether git's user.signingkey is your key here: name your key with --key or MOTEL_KEY" {
-		t.Errorf("git's key with the boxes unlisted: %v", err)
+	if k, err := Resolve(context.Background(), l); err != nil || k.Source != SourceGit || k.Public.Line() != git || run.checks != 0 {
+		t.Errorf("git's key: %+v, %v, check-ignore asked %d times; want git's key, git not asked", k, err, run.checks)
 	}
-	delete(run.config, "gpg.format")
-	run.checks = 0
-	if k, err := Resolve(context.Background(), l); err != nil || k.Source != SourceDefault || k.Public.Line() != dflt || run.checks != 0 {
-		t.Errorf("no ssh signing: %+v, %v, git asked %d times; want the default file, and git not asked", k, err, run.checks)
+	run.top = filepath.Join(repo, "gone")
+	_, err := Resolve(context.Background(), l)
+	if err == nil || !strings.HasPrefix(err.Error(), "this repository's top could not be read (open "+run.top+": ") ||
+		!strings.HasSuffix(err.Error(), "), so motel cannot tell whether git's user.signingkey is your key here: name your key with --key or MOTEL_KEY") {
+		t.Errorf("git's key with the top unread: %v", err)
+	}
+}
+
+// gitOnly runs git itself, and no other program.
+type gitOnly struct{}
+
+func (gitOnly) Output(ctx context.Context, c local.Cmd) ([]byte, error) {
+	if c.Name != "git" {
+		return nil, exec.ErrNotFound
+	}
+	return local.Exec{}.Output(ctx, c)
+}
+
+// TestResolveGitsKeyWhateverGitIgnores: git's user.signingkey is taken
+// where the top holds a directory named as a box's with a Caddyfile,
+// whether git ignores it or not, and a link to one: which key signs
+// does not turn on git's exclude rules. A command given --box reaches
+// this lookup with nothing said of the directory, so nothing else
+// would show the key changed. Real git, in a repository of its own,
+// with its environment cleared.
+func TestResolveGitsKeyWhateverGitIgnores(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("SKIPPED — NOT TESTED HERE: no git")
+	}
+	for _, kv := range os.Environ() {
+		if k, _, _ := strings.Cut(kv, "="); strings.HasPrefix(k, "GIT_") {
+			t.Setenv(k, "")
+			_ = os.Unsetenv(k)
+		}
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", home)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	key := lineOf(newSigner(t, "ed25519"))
+	write(t, filepath.Join(home, "git.pub"), key+"\n")
+	gitIn := func(dir string, args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-c", "user.name=t", "-c", "user.email=t@example.com"}, args...)...)
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	for name, build := range map[string]func(top string){
+		"ignored": func(top string) {
+			write(t, filepath.Join(top, testBox, "Caddyfile"), "")
+			write(t, filepath.Join(top, ".gitignore"), testBox+"/\n")
+		},
+		"a link": func(top string) {
+			elsewhere := t.TempDir()
+			write(t, filepath.Join(elsewhere, "Caddyfile"), "")
+			if err := os.Symlink(elsewhere, filepath.Join(top, testBox)); err != nil {
+				t.Fatal(err)
+			}
+		},
+		"tracked and ignored": func(top string) {
+			write(t, filepath.Join(top, testBox, "Caddyfile"), "")
+			gitIn(top, "add", ".")
+			gitIn(top, "commit", "-qm", "x")
+			write(t, filepath.Join(top, ".gitignore"), testBox+"/\n")
+		},
+	} {
+		top, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		gitIn(top, "init", "-q")
+		gitIn(top, "config", "gpg.format", "ssh")
+		gitIn(top, "config", "user.signingkey", filepath.Join(home, "git.pub"))
+		build(top)
+		if repo, ok, err := local.BoxRepo(context.Background(), gitOnly{}, top); ok || err != nil || !slices.Equal(repo.NotBoxes, []string{testBox}) {
+			t.Fatalf("%s: BoxRepo = %+v, %v, %v; want no box, %s passed over", name, repo, ok, err, testBox)
+		}
+		k, err := Resolve(context.Background(), Lookup{Getenv: func(string) string { return "" }, Home: home, Dir: top, Run: gitOnly{}})
+		if err != nil || k.Source != SourceGit || k.Public.Line() != key {
+			t.Errorf("%s: %+v, %v; want git's user.signingkey", name, k, err)
+		}
 	}
 }
 
