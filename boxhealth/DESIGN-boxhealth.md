@@ -23,7 +23,7 @@ started, or a row older than its bound; it is never shown as ok.
 
 | Row | Reads | Look when | Do |
 |---|---|---|---|
-| `reboot` | `/run/reboot-required` and `.pkgs`; the running kernel's release against `/lib/modules/*` of the same flavour; `/run/systemd/shutdown/scheduled` | the file is there, or a newer kernel of the flavour is installed. A scheduled shutdown is said in either state | `systemctl reboot` |
+| `reboot` | `/run/reboot-required` and `.pkgs`; the running kernel's release against `/lib/modules/*/modules.dep` of the same flavour; `/run/systemd/shutdown/scheduled` | the file is there, or a newer kernel of the flavour is installed. A scheduled shutdown is said in either state | `systemctl reboot` |
 | `moteld_release` | the release this process runs; `dpkg-query -W -f '${db:Status-Abbrev} ${Version}' moteld` | the two differ, or the package is not `ii` | `systemctl restart moteld`; `dpkg --audit` |
 | `clock` | `adjtimex(2)`, no change asked for | the kernel says `TIME_ERROR` or `STA_UNSYNC` | `timedatectl timesync-status` |
 | `failed_units` | `ListUnitsFiltered(["failed"])` on the system manager and on the apps' manager (liveswap's connection) | either holds a failed unit; up to five named | `systemctl --failed`, or for the apps' alone `systemctl --user -M motel@ --failed` |

@@ -57,14 +57,14 @@ func (h *host) packageStatus(ctx context.Context, pkg string) (string, error) {
 func isNotExist(err error) bool { return errors.Is(err, fs.ErrNotExist) }
 
 // kernelParts splits a kernel release into its version, every number
-// before its flavour, and the flavour, the trailing words that start
-// with a letter, which a newer kernel of the same kind shares:
+// before its flavour, and the flavour, the trailing words that are not
+// all digits, which a newer kernel of the same kind shares:
 // 6.12.118+deb13-cloud-arm64 is [6 12 118 13] and cloud-arm64,
-// 6.8.0-45-generic is [6 8 0 45] and generic.
+// 6.8.0-45-generic-64k is [6 8 0 45] and generic-64k.
 func kernelParts(release string) ([]int, string, bool) {
 	words := strings.Split(release, "-")
 	i := len(words)
-	for i > 1 && words[i-1] != "" && words[i-1][0] >= 'a' && words[i-1][0] <= 'z' {
+	for i > 1 && strings.Trim(words[i-1], "0123456789") != "" {
 		i--
 	}
 	head := strings.Join(words[:i], "-")
@@ -175,6 +175,8 @@ func (h *host) scheduledShutdown() (string, error) {
 
 // newestKernel is the newest kernel of the running one's flavour in
 // /lib/modules when it is newer than the running one, and when it came.
+// A kernel counts when its modules.dep is there: a kernel package's
+// removal deletes it, and may leave the directory.
 func (h *host) newestKernel(running string) (string, time.Time, error) {
 	bestV, flavour, ok := kernelParts(running)
 	if !ok {
@@ -191,14 +193,11 @@ func (h *host) newestKernel(running string) (string, time.Time, error) {
 	var at time.Time
 	for _, e := range entries {
 		v, f, ok := kernelParts(e.Name())
-		if !ok || f != flavour || !e.IsDir() {
+		if !ok || f != flavour || slices.Compare(v, bestV) <= 0 {
 			continue
 		}
-		if slices.Compare(v, bestV) > 0 {
-			best, bestV = e.Name(), v
-			if fi, err := e.Info(); err == nil {
-				at = fi.ModTime()
-			}
+		if fi, err := fs.Stat(h.root, "lib/modules/"+e.Name()+"/modules.dep"); err == nil {
+			best, bestV, at = e.Name(), v, fi.ModTime()
 		}
 	}
 	return best, at, nil

@@ -126,11 +126,12 @@ func TestReboot(t *testing.T) {
 			f.files["run/reboot-required"] = &fstest.MapFile{ModTime: now.Add(-time.Hour)}
 		}, wire.HealthLook, "/run/reboot-required is there"},
 		{"a newer kernel", func(f *fake) {
-			f.files["lib/modules/6.12.121+deb13-cloud-arm64"] = &fstest.MapFile{Mode: fs.ModeDir, ModTime: now.Add(-3 * time.Hour)}
+			f.files["lib/modules/6.12.121+deb13-cloud-arm64/modules.dep"] = &fstest.MapFile{ModTime: now.Add(-3 * time.Hour)}
 		}, wire.HealthLook, "since 2026-12-12 10:00 UTC: kernel 6.12.121+deb13-cloud-arm64 is installed, 6.12.118+deb13-cloud-arm64 runs"},
-		{"an older kernel, and another flavour", func(f *fake) {
-			f.files["lib/modules/6.12.100+deb13-cloud-arm64"] = &fstest.MapFile{Mode: fs.ModeDir}
-			f.files["lib/modules/6.12.121+deb13-arm64"] = &fstest.MapFile{Mode: fs.ModeDir}
+		{"an older kernel, another flavour, and a removed one's leftovers", func(f *fake) {
+			f.files["lib/modules/6.12.100+deb13-cloud-arm64/modules.dep"] = &fstest.MapFile{}
+			f.files["lib/modules/6.12.121+deb13-arm64/modules.dep"] = &fstest.MapFile{}
+			f.files["lib/modules/6.12.122+deb13-cloud-arm64/updates/dkms/x.ko"] = &fstest.MapFile{}
 		}, wire.HealthOK, "none waits"},
 		{"no /lib/modules", func(f *fake) {
 			delete(f.files, "lib/modules/6.12.118+deb13-cloud-arm64/modules.dep")
@@ -163,11 +164,13 @@ func TestKernelParts(t *testing.T) {
 		{"6.12.118+deb13-cloud-arm64", "6.12.121+deb13-cloud-arm64"},
 		{"6.1.0-28-amd64", "6.1.0-29-amd64"},
 		{"6.14.0-24-generic", "6.14.0-27-generic"},
+		{"6.8.0-45-generic-64k", "6.8.0-47-generic-64k"},
 	} {
 		f := newFake(t)
 		f.h.kernel = func() (string, error) { return c.running, nil }
-		f.files["lib/modules/"+c.running] = &fstest.MapFile{Mode: fs.ModeDir}
-		f.files["lib/modules/"+c.installed] = &fstest.MapFile{Mode: fs.ModeDir}
+		f.files["lib/modules/"+c.running+"/modules.dep"] = &fstest.MapFile{}
+		f.files["lib/modules/"+c.installed+"/modules.dep"] = &fstest.MapFile{}
+		f.files["lib/modules/6.99.0-1-lowlatency-64k/modules.dep"] = &fstest.MapFile{}
 		got, _, err := f.h.newestKernel(c.running)
 		if err != nil || got != c.installed {
 			t.Errorf("%s: %q %v, want %s", c.running, got, err, c.installed)
