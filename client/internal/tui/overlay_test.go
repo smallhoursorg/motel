@@ -70,25 +70,26 @@ type drawnFrame struct {
 // fails the test when that frame was not laid out at the window's
 // size: below the smallest window none is, and a resize is laid out
 // only at the next frame, so the rectangles would name rows that hold
-// something else.
+// something else. The before-draw hook sets u.w and u.h at every
+// frame, laid out or not.
 func frameRows(h *harness) (f drawnFrame) {
 	h.t.Helper()
-	var w, hgt, foot int
+	var w, hgt, drawnW, drawnH int
 	done := make(chan struct{})
 	h.u.App.QueueUpdate(func() {
 		defer close(done)
 		w, hgt = h.scr.Size()
 		_, f.crumbY, _, _ = h.u.row2.GetRect()
 		_, top, _, rows := h.u.body.GetRect()
-		_, foot, _, _ = h.u.foot.GetRect()
+		drawnW, drawnH = h.u.w, h.u.h
 		f.crumb = cellRow(h.scr, f.crumbY, 0, w)
 		for y := top; y < top+rows; y++ {
 			f.page = append(f.page, cellRow(h.scr, y, 0, w))
 		}
 	})
 	<-done
-	if w < minW || hgt < minH || foot != hgt-1 {
-		h.t.Fatalf("the frame is not laid out at this %dx%d window (its footer was laid out on row %d): it is laid out only at %dx%d or more, and after a resize only from the next frame drawn", w, hgt, foot, minW, minH)
+	if w < minW || hgt < minH || drawnW != w || drawnH != hgt {
+		h.t.Fatalf("the frame is not laid out at this %dx%d window (the last frame was drawn at %dx%d): it is laid out only at %dx%d or more, and after a resize only from the next frame drawn", w, hgt, drawnW, drawnH, minW, minH)
 	}
 	return f
 }
