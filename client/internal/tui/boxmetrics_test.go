@@ -58,8 +58,8 @@ func TestBoxMetricsScreen(t *testing.T) {
 		if v := h.top(); v.Screen != model.ScreenBoxMetrics || v.Range != rng {
 			t.Fatalf("t showed %+v, want %s", v, rng)
 		}
-		if rows := screenRows(h); !strings.HasPrefix(rows[1].text, ":box › metrics "+rng) {
-			t.Errorf("the crumb is %q", rows[1].text)
+		if crumb := frameRows(h).crumb.text; !strings.HasPrefix(crumb, ":box › metrics "+rng) {
+			t.Errorf("the crumb is %q", crumb)
 		}
 	}
 	if got := h.boxSeriesReads(); strings.Join(got, " ") != "1h 24h 7d 14d" {
@@ -70,8 +70,10 @@ func TestBoxMetricsScreen(t *testing.T) {
 	}
 	h.press("t")
 	golden(t, "box-metrics-24h-60x16", h.screen())
-	rows := screenRows(h)
-	if !strings.HasPrefix(rows[4].text, "apps mem") || !strings.HasPrefix(rows[13].text, "        +") || strings.Contains(h.screen(), "^") || strings.Contains(h.screen(), "deploy marks") {
+	// The plot is fitted to the page: its axis is the page's last row but
+	// one, the times under it.
+	page := frameRows(h).page
+	if !strings.HasPrefix(page[2].text, "apps mem") || !strings.HasPrefix(page[len(page)-2].text, "        +") || strings.Contains(h.screen(), "^") || strings.Contains(h.screen(), "deploy marks") {
 		t.Errorf("the first plot is not whole at 60x16, or has deploy marks:\n%s", h.screen())
 	}
 	h.press("c")

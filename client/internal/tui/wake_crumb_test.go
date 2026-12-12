@@ -41,11 +41,11 @@ func TestWakeMarksEveryCrumb(t *testing.T) {
 			h := start(t, 100, 30, nil)
 			h.press(":", c.cmd, tcell.KeyEnter)
 			h.walk(5*time.Second, model.Job{})
-			if crumb := screenRows(h)[1].text; !strings.Contains(crumb, " ago") || strings.Contains(crumb, "stale") {
+			if crumb := frameRows(h).crumb.text; !strings.Contains(crumb, " ago") || strings.Contains(crumb, "stale") {
 				t.Fatalf("before the wake, the crumb is %q", crumb)
 			}
 			h.sleep(t)
-			if crumb := screenRows(h)[1].text; !strings.Contains(crumb, " ago · stale") {
+			if crumb := frameRows(h).crumb.text; !strings.Contains(crumb, " ago · stale") {
 				t.Errorf("after a wake the crumb is %q, with no stale beside the age", crumb)
 			}
 			for label, j := range c.lines {
@@ -59,7 +59,7 @@ func TestWakeMarksEveryCrumb(t *testing.T) {
 			if h.s.Engine.Woke(c.j) {
 				t.Fatalf("%v not read again in 10 s after the wake", c.j)
 			}
-			if crumb := screenRows(h)[1].text; strings.Contains(crumb, "stale") || !strings.Contains(crumb, " ago") {
+			if crumb := frameRows(h).crumb.text; strings.Contains(crumb, "stale") || !strings.Contains(crumb, " ago") {
 				t.Errorf("read again since the wake, the crumb is %q", crumb)
 			}
 			for label := range c.lines {
@@ -87,7 +87,7 @@ func TestWakeLeavesARecordUnmarked(t *testing.T) {
 	if !h.s.Engine.Woke(rec) {
 		t.Fatal("the record's hold lifted after a wake, and its read not marked: not the state this test is for")
 	}
-	if crumb := screenRows(h)[1].text; !strings.Contains(crumb, " ago") || strings.Contains(crumb, "stale") {
+	if crumb := frameRows(h).crumb.text; !strings.Contains(crumb, " ago") || strings.Contains(crumb, "stale") {
 		t.Errorf("after a wake, the record asked again, its crumb is %q", crumb)
 	}
 }
@@ -119,7 +119,7 @@ func TestWakeMarkIsEachReadsOwn(t *testing.T) {
 			h.walk(10*time.Second, model.Job{})
 			line := func(label string) string {
 				if label == "" {
-					return screenRows(h)[1].text
+					return frameRows(h).crumb.text
 				}
 				return labelled(h, label)
 			}
@@ -153,7 +153,7 @@ func TestWakeCrumbOrder(t *testing.T) {
 			h.sleep(t)
 			h.fake.Set(c[1], &model.Failure{Kind: model.FailThis, Message: "no"})
 			h.walk(10*time.Second, model.Job{})
-			if crumb := screenRows(h)[1].text; !strings.Contains(crumb, " ago · stale · the last read failed") {
+			if crumb := frameRows(h).crumb.text; !strings.Contains(crumb, " ago · stale · the last read failed") {
 				t.Errorf("its read failed since a wake, the crumb is %q", crumb)
 			}
 		})
@@ -229,7 +229,7 @@ func (h *harness) sleep(t *testing.T) {
 // labelled is the screen's row whose label (its first word) is label,
 // read from its cells; "" when there is none.
 func labelled(h *harness, label string) string {
-	for _, r := range screenRows(h)[2:] {
+	for _, r := range frameRows(h).page {
 		if f := strings.Fields(r.text); len(f) > 0 && f[0] == label {
 			return r.text
 		}

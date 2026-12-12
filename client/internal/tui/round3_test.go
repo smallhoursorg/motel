@@ -84,17 +84,17 @@ func TestRefusedAtTheSmallest(t *testing.T) {
 		// The page's rows by where they stand in it, as ↓ scrolls it: the
 		// body is the rows between the crumb and the footer.
 		page := map[int]string{}
-		var rows []drawnRow
+		var frame drawnFrame
 		for range 60 {
 			var off int
 			h.on(func() { off, _ = h.u.page.GetScrollOffset() })
-			rows = screenRows(h)
-			for i, r := range rows[2 : len(rows)-1] {
+			frame = frameRows(h)
+			for i, r := range frame.page {
 				page[off+i] = r.text
 			}
 			h.press(tcell.KeyDown)
 		}
-		if got := rows[len(rows)-1].text; got != foot {
+		if got := frame.foot.text; got != foot {
 			t.Errorf("%s: the footer is drawn %q, want %q", name, got, foot)
 		}
 		var all strings.Builder
@@ -231,12 +231,12 @@ func TestStopHelpAtTheSmallest(t *testing.T) {
 			t.Fatalf("%s: on %+v, not help over the stop screen", name, h.top())
 		}
 		page := map[int]string{}
-		var rows []drawnRow
+		var frame drawnFrame
 		for range 60 {
 			var off int
 			h.on(func() { off, _ = h.u.page.GetScrollOffset() })
-			rows = screenRows(h)
-			for i, r := range rows[2 : len(rows)-1] {
+			frame = frameRows(h)
+			for i, r := range frame.page {
 				page[off+i] = r.text
 				if r.end > 60 {
 					t.Errorf("%s: a row past the window: %q", name, r.text)
@@ -244,7 +244,7 @@ func TestStopHelpAtTheSmallest(t *testing.T) {
 			}
 			h.press(tcell.KeyDown)
 		}
-		if got := rows[len(rows)-1].text; got != foot {
+		if got := frame.foot.text; got != foot {
 			t.Errorf("%s: the footer is drawn %q, want %q", name, got, foot)
 		}
 		var all strings.Builder
@@ -287,12 +287,12 @@ func TestHelpAtTheSmallest(t *testing.T) {
 		var help string
 		h.on(func() { help = h.u.help() })
 		page := map[int]string{}
-		var rows []drawnRow
+		var frame drawnFrame
 		for range 60 {
 			var off int
 			h.on(func() { off, _ = h.u.page.GetScrollOffset() })
-			rows = screenRows(h)
-			for i, r := range rows[2 : len(rows)-1] {
+			frame = frameRows(h)
+			for i, r := range frame.page {
 				page[off+i] = r.text
 				if r.end > 60 {
 					t.Errorf("%s: a row past the window: %q", c.name, r.text)
@@ -300,7 +300,7 @@ func TestHelpAtTheSmallest(t *testing.T) {
 			}
 			h.press(tcell.KeyDown)
 		}
-		if got := rows[len(rows)-1].text; got != foot {
+		if got := frame.foot.text; got != foot {
 			t.Errorf("%s: the footer is drawn %q, want %q", c.name, got, foot)
 		}
 		var all strings.Builder

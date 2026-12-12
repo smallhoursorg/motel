@@ -208,7 +208,7 @@ func TestFailureSentenceWrapped(t *testing.T) {
 				h.now = h.now.Add(model.MeAlways)
 				h.press(tcell.KeyCtrlR)
 			}
-			rows := screenRows(h)[2:]
+			rows := frameRows(h).page
 			name := c.name + " at " + strconv.Itoa(w)
 			at := -1
 			for i, r := range rows {
@@ -322,8 +322,7 @@ func TestMeAndBoxFitTheWindow(t *testing.T) {
 			for range 40 {
 				var off int
 				h.on(func() { off, _ = h.u.page.GetScrollOffset() })
-				rows := screenRows(h)
-				for i, r := range rows[2 : len(rows)-1] {
+				for i, r := range frameRows(h).page {
 					page[off+i] = r
 				}
 				h.press(tcell.KeyDown)

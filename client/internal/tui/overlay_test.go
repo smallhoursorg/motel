@@ -53,6 +53,39 @@ func screenRows(h *harness) (rows []drawnRow) {
 	return rows
 }
 
+// drawnFrame is the screen's rows read from its cells, each where the
+// frame last laid out its widget: the crumb's row (the : line's while
+// it is open), the page under it, as tall as the frame leaves it, and
+// the footer. Tests find the crumb and the page through it, not by
+// counting rows from the top, so a row the frame gains above them
+// changes no test.
+type drawnFrame struct {
+	crumb, foot drawnRow
+	// crumbY is the crumb's row on the screen.
+	crumbY int
+	page   []drawnRow
+}
+
+// frameRows reads the frame as drawnFrame says, the places from the
+// widgets' rectangles as tview set them in the last frame drawn: every
+// harness step ends with one.
+func frameRows(h *harness) (f drawnFrame) {
+	done := make(chan struct{})
+	h.u.App.QueueUpdate(func() {
+		defer close(done)
+		w, _ := h.scr.Size()
+		_, f.crumbY, _, _ = h.u.row2.GetRect()
+		_, top, _, rows := h.u.body.GetRect()
+		_, foot, _, _ := h.u.foot.GetRect()
+		f.crumb, f.foot = cellRow(h.scr, f.crumbY, 0, w), cellRow(h.scr, foot, 0, w)
+		for y := top; y < top+rows; y++ {
+			f.page = append(f.page, cellRow(h.scr, y, 0, w))
+		}
+	})
+	<-done
+	return f
+}
+
 // overlayCells is the open overlay's rows inside its border, read from
 // the screen's own cells.
 func overlayCells(h *harness) (rows []drawnRow) {

@@ -23,7 +23,7 @@ const moreSaid = " more lines: y shows the answer; then P prints it whole"
 func detailRows(t *testing.T, h *harness, opens string) []string {
 	t.Helper()
 	var out []string
-	for _, r := range screenRows(h)[2:] {
+	for _, r := range frameRows(h).page {
 		if strings.HasPrefix(r.text, opens) {
 			return out
 		}
