@@ -957,13 +957,15 @@ when it alone takes the whole window or more (the apps' summary of hundreds of a
 what is wrong is said on the prompt's line; Enter runs what is typed,
 Tab takes a completion. A view of the box (`:me`, `:box`, `:backups`,
 `:alerts`, `:rules` and `:metrics`, with no app) takes the place of
-those on top, so `:box`, `:alerts` and esc go back to where `:box` was
-typed (the apps, or an app's screen); typed on its own view it changes
+those and of help on top, so `:box`, `?`, `:alerts` and esc go back to
+the screen `:box` was typed over; typed on its own view it changes
 nothing. `:apps` goes back to the apps list, every view over it left as
 esc leaves it. A screen that scrolls as a page (not the apps, an app's
 screen, a record or the logs) keeps where it was scrolled across `c`,
-`y`, `?`, the `:` line and a return to it from a view over it; one
-opened afresh, or another window by `t`, starts at the top. `?` lists the keys of the screen below it,
+`y`, `?`, the `:` line and a return to it from a view over it, the box
+screen across `:metrics` too, which puts it back under the box's
+metrics; one opened afresh, or another window by `t`, starts at the
+top. `?` lists the keys of the screen below it,
 written from the table the keys are bound from, its rows wrapped to the window (an entry's words under its words), and scrolls, as its footer says. On a screen that reads
 the box (not help or a stop screen), `c` shows the `motel` line for it,
 every argument quoted for a

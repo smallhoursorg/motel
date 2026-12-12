@@ -570,7 +570,7 @@ VIEWS (type after :)
  metrics                      the box's numbers, drawn; t another window (viewers of the box)
  logs <app>                   one app's own lines, followed (a logs grant on it)
  help                         this
-whoami, box, backups, alerts, rules and metrics with no app take each other's place: esc goes back to the screen the first was typed over.
+whoami, box, backups, alerts, rules and metrics with no app take each other's place, and help's: esc goes back to the screen the first was typed over.
 
 MARKS   ✖ broken now   ▲ look   ⟳ deploying   ? cannot tell   · nothing to show
 AGE     how old each answer is; "stale" until it is read again after the machine slept, and on a row after three missed reads

@@ -213,12 +213,12 @@ func boxWide(s model.Screen) bool {
 	return false
 }
 
-// cutBoxWide takes the box-wide views off the top of the stack, for a
-// box-wide : word to take their place: :box then :alerts then esc goes
-// back to where :box was typed.
+// cutBoxWide takes the box-wide views, and help, off the top of the
+// stack, for a box-wide : word to take their place: :box, ?, :alerts
+// then esc goes back to where :box was typed.
 func (u *UI) cutBoxWide() {
 	n := len(u.stack)
-	for n > 1 && boxWide(u.stack[n-1].Screen) {
+	for n > 1 && (boxWide(u.stack[n-1].Screen) || u.stack[n-1].Screen == model.ScreenHelp) {
 		n--
 	}
 	u.cut(n)
@@ -234,11 +234,11 @@ func (u *UI) openBoxWide(v model.View) {
 	u.open(v)
 }
 
-// home is :apps: the apps list at the bottom of the stack, every view
-// over it left.
+// home is :apps: the apps list, at the bottom of the stack wherever
+// the : line can be typed (not on a stop screen), every view over it
+// left.
 func (u *UI) home() {
 	u.cut(1)
-	u.stack[0] = model.View{Screen: model.ScreenApps}
 	u.overlay = 0
 	u.show()
 }
@@ -271,9 +271,12 @@ func (u *UI) back() {
 // read for it.
 func (u *UI) show() {
 	v, now := u.top(), u.now()
-	if d := u.inFrontAt; slices.Contains(paged, u.inFront.Screen) && d < len(u.stack) && u.stack[d] == u.inFront {
+	// Kept while the view left in front is still at its place (a box-wide
+	// word cut it and put it back, as :metrics puts the box screen back);
+	// pruned with the views no longer at theirs.
+	if slices.Contains(paged, u.inFront.Screen) {
 		row, _ := u.page.GetScrollOffset()
-		u.scrolls[d] = scrolled{u.inFront, row}
+		u.scrolls[u.inFrontAt] = scrolled{u.inFront, row}
 	}
 	for d, s := range u.scrolls {
 		if d >= len(u.stack) || u.stack[d] != s.v {

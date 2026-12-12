@@ -3,7 +3,9 @@ package tui
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/gdamore/tcell/v2"
 
@@ -12,9 +14,9 @@ import (
 
 // TestBoxWideWordsTakeEachOthersPlace: a box-wide : word (me, box,
 // backups, alerts, rules and metrics alone) takes the place of the
-// box-wide views on top, so esc goes back to the screen the first was
-// typed over: the apps list, or an app's screen. Typed on its own view
-// it changes nothing.
+// box-wide views and help on top, so esc goes back to the screen the
+// first was typed over: the apps list, or an app's screen. Typed on its
+// own view it changes nothing, an overlay open on it too.
 func TestBoxWideWordsTakeEachOthersPlace(t *testing.T) {
 	apps := model.View{Screen: model.ScreenApps}
 	for _, under := range [][]model.View{{apps}, {apps, app("blog")}} {
@@ -23,22 +25,27 @@ func TestBoxWideWordsTakeEachOthersPlace(t *testing.T) {
 			h.open(under[1])
 		}
 		for _, c := range []struct {
-			typed string
-			want  []model.View
+			before, typed string
+			want          []model.View
 		}{
-			{"box", []model.View{{Screen: model.ScreenBox}}},
-			{"alerts", []model.View{{Screen: model.ScreenAlerts}}},
-			{"me", []model.View{{Screen: model.ScreenMe}}},
-			{"backups", []model.View{{Screen: model.ScreenBackups}}},
-			{"rules", []model.View{{Screen: model.ScreenRules}}},
-			{"metrics", []model.View{{Screen: model.ScreenBox}, {Screen: model.ScreenBoxMetrics, Range: "1h"}}},
-			{"metrics", []model.View{{Screen: model.ScreenBox}, {Screen: model.ScreenBoxMetrics, Range: "1h"}}},
-			{"whoami", []model.View{{Screen: model.ScreenMe}}},
-			{"me", []model.View{{Screen: model.ScreenMe}}},
+			{"?", "box", []model.View{{Screen: model.ScreenBox}}},
+			{"", "alerts", []model.View{{Screen: model.ScreenAlerts}}},
+			{"?", "me", []model.View{{Screen: model.ScreenMe}}},
+			{"", "backups", []model.View{{Screen: model.ScreenBackups}}},
+			{"", "rules", []model.View{{Screen: model.ScreenRules}}},
+			{"?", "metrics", []model.View{{Screen: model.ScreenBox}, {Screen: model.ScreenBoxMetrics, Range: "1h"}}},
+			{"", "metrics", []model.View{{Screen: model.ScreenBox}, {Screen: model.ScreenBoxMetrics, Range: "1h"}}},
+			{"?", "alerts", []model.View{{Screen: model.ScreenAlerts}}},
+			{"y", "alerts", []model.View{{Screen: model.ScreenAlerts}}},
+			{"", "whoami", []model.View{{Screen: model.ScreenMe}}},
+			{"", "me", []model.View{{Screen: model.ScreenMe}}},
 		} {
-			h.press(":", c.typed, tcell.KeyEnter)
+			h.press(c.before, ":", c.typed, tcell.KeyEnter)
 			if st, want := h.stack(), append(slices.Clone(under), c.want...); !slices.Equal(st, want) {
-				t.Fatalf("over %+v, :%s: stack %+v, want %+v", under, c.typed, st, want)
+				t.Fatalf("over %+v, %s:%s: stack %+v, want %+v", under, c.before, c.typed, st, want)
+			}
+			if c.before == "y" && h.u.overlay != 2 {
+				t.Errorf("over %+v, y then :%s on its own view closed the overlay", under, c.typed)
 			}
 		}
 		h.press(tcell.KeyEscape)
@@ -49,8 +56,8 @@ func TestBoxWideWordsTakeEachOthersPlace(t *testing.T) {
 }
 
 // TestAppsIsHome: :apps goes back to the apps list at the bottom of the
-// stack, from any depth, rather than pushing a second list; a record
-// left so is left as esc leaves it, its read in flight cancelled.
+// stack, from any depth, an overlay closed; a record left so is left as
+// esc leaves it, its read in flight cancelled.
 func TestAppsIsHome(t *testing.T) {
 	h := start(t, 100, 30, nil)
 	h.open(app("shop"))
@@ -63,12 +70,17 @@ func TestAppsIsHome(t *testing.T) {
 	}
 	cancelled := false
 	h.s.Engine.Started(func() { cancelled = true })
+	// y with no read made after it: one would take the record's place in flight.
+	h.on(func() { h.u.key(tcell.NewEventKey(tcell.KeyRune, 'y', tcell.ModNone)) })
 	h.press(":", "apps", tcell.KeyEnter)
 	if st := h.stack(); !slices.Equal(st, []model.View{{Screen: model.ScreenApps}}) {
 		t.Errorf(":apps: stack %+v", st)
 	}
 	if !cancelled {
 		t.Error(":apps left a record whose read was in flight, and did not cancel it")
+	}
+	if h.u.overlay != 0 {
+		t.Errorf(":apps left overlay %d open over the list", h.u.overlay)
 	}
 	h.s.Engine.Done(left, h.now, context.Canceled)
 	h.press(":", "apps", tcell.KeyEnter)
@@ -134,8 +146,55 @@ func TestPagesKeepTheirScroll(t *testing.T) {
 		t.Errorf("the box's rules opened afresh: offset %d, want 0", off)
 	}
 	h.press(tcell.KeyDown, tcell.KeyDown)
+	h.press("?", ":", "rules", tcell.KeyEnter)
+	if off := offset(); off != 0 {
+		t.Errorf(":rules over help over the rules scrolled: offset %d, want 0", off)
+	}
+	h.press(tcell.KeyDown, tcell.KeyDown)
 	h.press(":", "alerts", tcell.KeyEnter)
 	if off := offset(); off != 0 {
 		t.Errorf(":alerts in the rules' place: offset %d, want 0", off)
+	}
+}
+
+// TestBoxScreensKeepTheirScroll: t starts the box's metrics at the top;
+// the box screen under them keeps its scroll across :metrics typed on
+// the metrics, and across :metrics typed on the box screen, which puts
+// it back under them.
+func TestBoxScreensKeepTheirScroll(t *testing.T) {
+	h := start(t, 60, 16, nil)
+	offset := func() int {
+		var off int
+		h.on(func() { off, _ = h.u.page.GetScrollOffset() })
+		return off
+	}
+	h.press(":", "metrics", tcell.KeyEnter)
+	h.press(tcell.KeyDown, tcell.KeyDown)
+	if offset() != 2 {
+		t.Fatalf("↓ twice on the box's metrics: offset %d; the fixture's page is too short to scroll", offset())
+	}
+	h.press("t")
+	if v, off := h.top(), offset(); v.Range != "24h" || off != 0 {
+		t.Errorf("t: %+v at offset %d, want 24h at 0", v, off)
+	}
+	h.press(tcell.KeyEscape)
+	// The box's page is too short to scroll at 60x16 until a read of it
+	// fails, and says why under what it read before.
+	h.fake.Set("box", &model.Failure{Kind: model.FailNoAnswer, Message: "deploy.example.com " + strings.Repeat("did not answer in time ", 12)})
+	h.now = h.now.Add(6 * time.Second)
+	h.on(func() { h.s.Engine.Again(h.now, model.Job{Kind: model.KBox}) })
+	h.pump()
+	h.press(tcell.KeyDown, tcell.KeyDown)
+	if v, off := h.top(), offset(); v.Screen != model.ScreenBox || off != 2 {
+		t.Fatalf("↓ twice on the box screen: %+v at offset %d", v, off)
+	}
+	for _, keys := range [][]any{
+		{"g", ":", "metrics", tcell.KeyEnter, tcell.KeyEscape},
+		{":", "metrics", tcell.KeyEnter, tcell.KeyEscape},
+	} {
+		h.press(keys...)
+		if v, off := h.top(), offset(); v.Screen != model.ScreenBox || off != 2 {
+			t.Errorf("after %q: %+v at offset %d, want the box screen at 2", keys, v, off)
+		}
 	}
 }
