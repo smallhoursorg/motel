@@ -129,7 +129,7 @@ func TestOverlayKeys(t *testing.T) {
 	if h.u.overlay != 0 {
 		t.Fatal("opening a view left the overlay open")
 	}
-	h.press(tcell.KeyEscape, "y")
+	h.press("2", "y")
 	if s := h.screen(); !strings.Contains(s, "P quit and print") {
 		t.Fatalf("the JSON overlay does not offer P:\n%s", s)
 	}
@@ -156,7 +156,7 @@ func TestRefusalScreenOnce(t *testing.T) {
 	}
 	n := 0
 	h.on(func() {
-		for _, v := range h.u.stack {
+		for _, v := range h.u.stack() {
 			if v.Screen == model.ScreenRefused {
 				n++
 			}

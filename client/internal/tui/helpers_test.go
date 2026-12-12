@@ -221,10 +221,17 @@ func (h *harness) quit(r rune) {
 	<-done
 }
 
-// open goes to v as the screens do, by enter and esc: one frame, and
-// the reads it makes due.
+// open goes to v as the screens do: a tab's first screen in its tab,
+// as its : word opens it, any other view over the view in front, as
+// enter opens it; one frame, and the reads it makes due.
 func (h *harness) open(v model.View) {
-	h.on(func() { h.u.open(v) })
+	h.on(func() {
+		if tabAt(v.Screen) >= 0 {
+			h.u.goTo(v.Screen, v)
+			return
+		}
+		h.u.open(v)
+	})
 	h.pump()
 }
 

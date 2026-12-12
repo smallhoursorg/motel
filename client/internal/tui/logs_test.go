@@ -48,7 +48,7 @@ func TestLogsScreen(t *testing.T) {
 	}
 	h.press(":", "logs shop", tcell.KeyEnter)
 	var stack []model.View
-	h.on(func() { stack = slices.Clone(h.u.stack) })
+	h.on(func() { stack = slices.Clone(h.u.stack()) })
 	if n := len(stack); stack[n-1] != (model.View{Screen: model.ScreenLogs, App: "shop"}) || stack[n-2] != app("shop") {
 		t.Fatalf(":logs shop: %+v", stack)
 	}

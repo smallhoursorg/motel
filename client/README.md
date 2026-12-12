@@ -662,13 +662,12 @@ made by hand. Accepted:
 | A read whose last read was refused without being held (a 409, or an answer the client cannot use) and whose next read gets no answer is not counted as its first in a row to get none: its own count is already 1, so it brings no read of another thing forward and its backoff starts at 4 s, not 2. Measured with one app open, its status answered 409 once and then the box answering nothing: the title bar first says slow 56 s after the box stopped answering (the list's turn), not 1 s after; with 3 apps 6 s. And in a run of no answer such a read counts as failed: it goes after every due read none of whose reads has failed since its last answer, as one that got none does, though the box would answer it | 2 | 2 | 3 | 12 | 2 | accepted |
 | With every route but one failing (the box answering one read alone, an app's status), that read waits behind the others: in a run of no answer a read never tried in the run keeps its old due time and goes ahead of it, one at each retry, the retries up to 60 s apart. Measured on the fake clock with the box answering only the last app's status: 12 apps, its first read 9 minutes after, then at most 1 minute apart; 60 apps, 28 minutes, then gaps up to 27; 300 apps, 1 h 42 min, then gaps up to 3 h 13 min. The title bar says STALE throughout, but for the seconds after each answer (back, then slow) | 2 | 1 | 1 | 2 | 3 | accepted |
 | A wake into a run of no answer keeps the run's count (by design: the box did not answer before the sleep), so the title bar says at once what it said before the sleep (slow, or STALE), and when the first read after waking gets no answer because the network is not back yet, the next waits out the run's backoff: 60 s once the run had five reads or more before the sleep (measured on the fake clock: 60 s after a 5-minute outage, 32 s after 30 s, 8 s after 10 s), the title bar saying STALE for that long on a network that then works | 2 | 2 | 1 | 4 | 2 | accepted |
-| At 60x16 the `y` overlay's own words (what the answer is to, how it is shown and cut, and that `P` prints it whole) take 7 of its 11 rows over the apps screen, 9 and a blank over an app's, and all 11 over a record whose command line is cut, so the answer shows on three rows, one, or none until it is scrolled; the footer says `↑↓ scroll` | 2 | 5 | 1 | 10 | 2 | accepted |
+| At 60x16 the `y` overlay's own words (what the answer is to, how it is shown and cut, and that `P` prints it whole) take 7 of its 10 rows over the apps screen, 9 and a blank over an app's, and all 10 over a record whose command line is cut, so the answer shows on two rows, or none until it is scrolled; the footer says `↑↓ scroll` | 2 | 5 | 1 | 10 | 2 | accepted |
 | An app's screen gives its alerts' command (`all: motel monitor alerts --box <host> [--key <path>] --app <app>`) on one row, cut at the window's edge like any line: at 60 columns, or with a long box or app name, its end is lost (`…`), and the screen's `c`, `y` and `P` give the status's command and answer, not the alerts'. Found by Copilot on #602, which asked for a way to the alerts the window cuts | 2 | 5 | 1 | 10 | 3 (the alerts in `c`'s overlay, or a screen of their own) | accepted: the cut is marked, the command is the status's with `monitor alerts` and `--app`. A screen of the alerts' own is a viewer of the box's only (the alerts-screen PR's `:alerts`), so a viewer of one app has the command alone |
 | A refusal said alone on a record's screen or an app's (a 403, a 404) is one row, cut at the window's edge with `…`: a long one (a 403 that did not say what it needs, or one quoting a value long in escapes) loses the box's words past the edge and the client's own after them (`motel whoami` lists the roles you hold from here.). Laid on rows instead (62d41e87, reverted), it took at most half the window's height and lost its end with no mark | 2 | 4 | 1 | 8 | 2 | accepted |
 | An app's "the last read failed" sentence is laid on rows within half the window's height, the fields under it: at 60x16 one quoting a value long in escapes (a 409 quoting 200 bidi overrides) fills those 8 rows, the last of them saying how many lines are not shown (`… 10 more lines: y shows the answer; then P prints it whole`), and its end (its cap's `…[cut]`) and every field under it, the state among them, are not on the screen. `y` shows the answer held, fetched before the failure, with the fields' values, but not the sentence's end, which nothing then shows; the deploys stay below it | 2 | 2 | 3 | 12 | 2 (a notice worded by whether the sentence is among the lines cut) | accepted |
 | A record's and an app's details are cut to the window, and cannot be scrolled: each line at the window's width, marked by its `…`, and the block to half the window's height, its last row then saying how many lines are not shown, that row's own among them (`… 4 more lines: y shows the answer; then P prints it whole`, an app at 60x16, where the cut was unmarked before #566). The half holds on an app with no deploys too, the rows under it then blank. `y` shows the box's answer as JSON, not laid out as the screen lays it, and itself cut past 2000 lines, said there, where `P` prints it whole | 2 | 5 | 1 | 10 | 3 (a header that scrolls is new screen behaviour) | accepted, by the owner's choice in #566 of the first of its options: the cut is said, the layout left |
 | With `--key` in it (whenever the key was named by `--key` or by `MOTEL_KEY`), `c`'s command lines are wider than the overlay at 80 columns for an ordinary key path and box name: `motel status --box deploy.smallhours.org --key '~/.ssh/id_ed25519.pub' -- example` is 81 characters and its `--json` line 88, where the overlay leaves a command line 76 cells (78 inside its border, 2 of indent). Both are cut at the edge and marked, and the overlay says not to copy them and that `P` prints the first whole; with a longer key path (`'~/tui1-trial/keys/trial.pub'`) both are cut before they differ, so they look alike as far as they show | 2 | 5 | 1 | 10 | 3 (a command laid on rows cannot be copied as one line) | accepted |
-| A mistyped `:` command is said on the crumb's row, cut where the apps screen's summary beside it begins: at 60 columns `? lists the : views;…`, the remedy whole and what was wrong cut away, the cut marked; at 80 `? lists the : views; no command "bogus" …`, what was wrong but its last word | 2 | 5 | 1 | 10 | 2 | accepted |
 | A hardware key's touch on the read made after one that waited 5 s or more and got no answer is counted in `waiting`'s seconds: the count goes on from the read that got none until the box answers, and the time a token is signed is left out only of the read in flight's own count, so after a 10 s touch the title bar says the box has been waited for 10 s longer than it has been asked. The word is true (the box has not answered); the number is long by the touch. Starting the count again at the signature would put `live` back for 5 s in an outage | 2 | 2 | 3 | 12 | 2 | accepted |
 | `motel` alone on a terminal, with a box and a key found (in a box repository, git's `user.signingkey` among them), signs a token before the screen opens, as every command that asks the box does: a person with a hardware key who typed `motel` to see its commands is asked for a touch, then gets the screen (`motel -h` prints the commands and signs nothing) | 2 | 5 | 1 | 10 | 3 (a screen that opens before its first reads, or a key press before the first signature at every start) | accepted, by the owner's decision of 2026-11-19 that `motel` alone is the screen |
 | `motel` alone waits for its first reads before the screen opens ("The TUI" below): where the box's host does not answer, a person who typed `motel` gets one line on stderr after 3 s and the screen within a minute, where the help came at once before `motel` alone was the screen; ctrl-c quits, and `motel -h` asks nothing | 2 | 4 | 1 | 8 | 3 | accepted |
@@ -832,9 +831,9 @@ record is laid out for reading a failure, its log tail last. `g` on an app's scr
 metrics (`motel metrics`): the window over the hour at first, `t` the
 next (24h, 7d, 14d, then the hour again), esc back to the app; `g`
 again opens the window last shown, and `:metrics <app> [<window>]` goes
-there from anywhere. `g` on the box screen opens the box's metrics
-(`motel box metrics`), and `:metrics` alone goes there from
-anywhere, for a viewer of the box (for anyone else the line says the
+there from anywhere, in the apps tab. `g` on the box screen opens the box's metrics
+(`motel box metrics`) over it, and `:metrics` alone goes there from
+anywhere, in the box tab, for a viewer of the box (for anyone else the line says the
 box's are a viewer of the box's and opens nothing); `t` and esc as on an
 app's, esc back to the box screen. A window after `:metrics` is an
 app's name, since `24h` may be one: the box's other windows are `t`'s.
@@ -879,7 +878,7 @@ did not answer, a word for the store the client does not know, and a
 moteld older than the read (a 404, which the title bar does not call a
 refusal) are each said in the client's words. `l` on an app's screen
 opens its own lines (`motel logs`), and `:logs <app>` goes there from
-anywhere, esc back to the app, for a person whose whoami lists a `logs`
+anywhere, in the apps tab, esc back to the app, for a person whose whoami lists a `logs`
 grant on the app or on the box. Without one the screen says which
 grant is needed and asks the box nothing, since a refused logs read is
 a line in the box's journal; before whoami has answered about this key
@@ -887,8 +886,8 @@ it asks nothing either, and while whoami's newest read has failed it
 goes by the answer held (a grant removed since is a 403, which asks
 whoami again). It opens on the newest lines (200, the box's default),
 read afresh at each opening, and follows them every 2 s (`LogsEvery`)
-while it is in front: help, the `:` line and an overlay over it keep its
-lines and its cursor, and it reads on from the cursor once it is in
+while it is in front: help, the `:` line and an overlay over it, and
+another tab in front, keep its lines and its cursor, and it reads on from the cursor once it is in
 front again, as after the idle pause. A read that stopped with lines
 left after the last it sent is followed by the next at once; a run of
 those that has brought 5,000 lines goes on from a tail, and a note says
@@ -979,28 +978,58 @@ call it a refusal. An app's screen does not list its rules: a box's
 listing is ten to thirty rules, more than its details have room for,
 and reading them would add a read to every app screen opened. `r` there
 opens them over it, and esc goes back to the app. The apps screen's marks and its
-strip are judged from the statuses alone, as before. The title bar, the crumb, the
+strip are judged from the statuses alone, as before. The title bar, the tab row, the crumb, the
 apps strip, an app's fields, a record's head and its log tail (while `w` is off) and who am I's and the box screen's lines holding a box's value are fitted to the
 window in the screen's cells, as the door draws them (a wide character
 takes two, a combining mark none, and a character the door writes as
 an escape as many as the escape has): a line too wide is cut, `…` its
 last cell, and the title bar's and the crumb's right side is cut only
-when it alone takes the whole window or more (the apps' summary of hundreds of apps at 60 columns), the same way. `:` goes to a view in the command words (`:status blog`,
+when it alone takes the whole window or more (the apps' summary of hundreds of apps at 60 columns), the same way.
+Under the title bar is a row of tabs, `1 box  2 apps  3 alerts ✖2
+4 backups  5 rules  6 me`, and a run opens on the apps tab. The
+digits `1` to `6` open a tab, and Tab and Shift-Tab the next and the
+previous one the person may view; no other key changes the tab. The
+tab in front is in `[ ]` and reversed, so it reads without colour and
+without reverse video. A tab the person may not view is dim: someone
+who is not a viewer of the box may view apps and me only; a digit for a
+dim tab opens nothing, and the crumb's row says why until the next
+key (`3 alerts is for a viewer of the box; 6 me lists your roles`); Tab
+and Shift-Tab skip it. The alerts tab carries the title bar's count of
+what fires, its shortest form (`✖2`, `?`), from the reads the title bar
+already makes, and only where the person may view the box's alerts.
+Each tab keeps its own screens, one over another, and where each was
+scrolled: a digit, Tab or Shift-Tab opens a tab as it was left. An
+app's screens are in the apps tab, and the box's metrics over the box
+screen in the box tab; help is over the screen it was asked on, in that
+screen's tab. esc goes back one screen inside the tab in front: it never
+changes the tab and never quits, and on a tab's first screen it does
+nothing. On a tab's first screen the crumb's left side is empty, since
+the tab row names that screen; deeper in a tab it is the path (`apps ›
+billing`, `box › metrics 1h`). On a stop screen, and help over it, the
+tab row is drawn dim, the tab in front still in `[ ]`, and no digit or
+Tab opens anything. Under 80 columns the tabs are one space apart, two
+from 80: at 60 the row is whole with the alerts tab's count; narrower
+than the words allow, the tabs not in front keep their digits alone. `:` goes to a view in the command words (`:status blog`,
 `:deploys blog <version>`, `:me`, `:box`, `:backups`, `:alerts`, `:rules`, `:rules blog`, `:metrics`, `:metrics blog 24h`, `:logs blog`); what is typed is held to the client's grammars, and a version to the box's own (at most 64 characters; `motel deploys` sends a longer one for the box to refuse), before anything is asked, and
-what is wrong is said on the prompt's line; Enter runs what is typed,
-Tab takes a completion. A view of the box (`:me`, `:box`, `:backups`,
-`:alerts`, `:rules` and `:metrics`, with no app) takes the place of
-those and of help on top, so `:box`, `?`, `:alerts` and esc go back to
-the screen `:box` was typed over; typed on its own view it changes
-nothing. `:apps` goes back to the apps list, every view over it left as
-esc leaves it. A screen that scrolls as a page (not the apps, an app's
+what is wrong is said on the prompt's row, which it takes whole (the
+crumb's right side left out), until the next key; Enter runs what is typed, Tab takes a completion. A word of
+the box's (`:me`, `:box`, `:backups`, `:alerts` and `:rules`, with no
+app) opens its tab afresh, on its screen alone, and `:metrics` alone
+the box tab on the box's metrics over the box screen; `:apps` opens the
+apps tab afresh, on its list. A word with an app (`:status`,
+`:deploys`, `:metrics`, `:logs`, `:rules`) opens the apps tab afresh, on
+the list, the app's screen and the view asked for, whichever tab it
+was typed in; neither the list nor the app's screen is drawn on the way.
+The views a tab held are left as esc leaves them. Typed where it would
+change nothing (the tab in front, on what the word opens) a word changes
+nothing. A screen that scrolls as a page (not the apps, an app's
 screen, a record or the logs) keeps where it was scrolled across `c`,
-`y`, `?`, the `:` line and a return to it from a view over it, and the
-box screen across `:metrics` typed on it (which puts it back under the
-box's metrics) or on the box's metrics over it. A view a `:` word
-opens starts at the top, and so does the box screen `:metrics` puts
-back from under help (`?` then `:metrics`, on the box screen or on the
-box's metrics), and another window by `t`. `?` lists the keys of the screen below it,
+`y`, `?`, the `:` line, a return to it from a view over it and a change
+of tab and back, and the box screen across `:metrics` typed on it
+(which puts it back under the box's metrics) or on the box's metrics
+over it. A view a `:` word opens starts at the top, and so does the box
+screen `:metrics` puts back from under help (`?` then `:metrics`, on the
+box screen or on the box's metrics), and another window by `t`. `?` lists the keys of the screen below it,
 written from the table the keys are bound from, its rows wrapped to the window (an entry's words under its words), and scrolls, as its footer says. On a screen that reads
 the box (not help or a stop screen), `c` shows the `motel` line for it,
 every argument quoted for a
