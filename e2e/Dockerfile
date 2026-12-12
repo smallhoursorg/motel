@@ -108,6 +108,15 @@ RUN printf 'SECRET=e2e-secret-value-1234\n' > /etc/motel/demo.env \
 # lines its README says to copy onto the box are the lines tested.
 COPY examples/deno/motel.caddy /etc/motel/deno-example.caddy
 COPY examples/node/motel.caddy /etc/motel/node-example.caddy
+COPY examples/vaultwarden/motel.caddy /etc/motel/vaultwarden-example.caddy
+# The Vaultwarden example's admin token, an Argon2 hash of
+# e2e-admin-password, written as the box writes an app's secrets
+# (KEY="value", root:motel 0640): scenario 15 logs in to the admin
+# page with the password, which only a value whose `$`s arrived intact
+# lets through.
+RUN printf '%s\n' 'ADMIN_TOKEN="$argon2id$v=19$m=65536,t=3,p=4$ZTJlLWZpeHR1cmUtc2FsdA$QupmpTZ2/mvnvgwScknIFh8zjT08sjEiJTw5bFsdY2U"' \
+		> /etc/motel/vaultwarden-example.env \
+	&& chown root:motel /etc/motel/vaultwarden-example.env && chmod 0640 /etc/motel/vaultwarden-example.env
 COPY e2e/mint-token.sh /usr/local/bin/mint-token.sh
 RUN chmod +x /usr/local/bin/mint-token.sh
 
