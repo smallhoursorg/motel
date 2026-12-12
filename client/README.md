@@ -944,7 +944,8 @@ box said. Against a moteld older than the read (a 404) the screen says
 so (an app's: or no app of that name now), and the title bar does not
 call it a refusal. An app's screen does not list its rules: a box's
 listing is ten to thirty rules, more than its details have room for,
-and reading them would add a read to every app screen opened. The apps screen's marks and its
+and reading them would add a read to every app screen opened. `r` there
+opens them over it, and esc goes back to the app. The apps screen's marks and its
 strip are judged from the statuses alone, as before. The title bar, the crumb, the
 apps strip, an app's fields, a record's head and its log tail (while `w` is off) and who am I's and the box screen's lines holding a box's value are fitted to the
 window in the screen's cells, as the door draws them (a wide character
@@ -954,7 +955,15 @@ last cell, and the title bar's and the crumb's right side is cut only
 when it alone takes the whole window or more (the apps' summary of hundreds of apps at 60 columns), the same way. `:` goes to a view in the command words (`:status blog`,
 `:deploys blog <version>`, `:me`, `:box`, `:backups`, `:alerts`, `:rules`, `:rules blog`, `:metrics`, `:metrics blog 24h`, `:logs blog`); what is typed is held to the client's grammars, and a version to the box's own (at most 64 characters; `motel deploys` sends a longer one for the box to refuse), before anything is asked, and
 what is wrong is said on the prompt's line; Enter runs what is typed,
-Tab takes a completion. `?` lists the keys of the screen below it,
+Tab takes a completion. A view of the box (`:me`, `:box`, `:backups`,
+`:alerts`, `:rules` and `:metrics`, with no app) takes the place of
+those on top, so `:box`, `:alerts` and esc go back to where `:box` was
+typed (the apps, or an app's screen); typed on its own view it changes
+nothing. `:apps` goes back to the apps list, every view over it left as
+esc leaves it. A screen that scrolls as a page (not the apps, an app's
+screen, a record or the logs) keeps where it was scrolled across `c`,
+`y`, `?`, the `:` line and a return to it from a view over it; one
+opened afresh, or another window by `t`, starts at the top. `?` lists the keys of the screen below it,
 written from the table the keys are bound from, its rows wrapped to the window (an entry's words under its words), and scrolls, as its footer says. On a screen that reads
 the box (not help or a stop screen), `c` shows the `motel` line for it,
 every argument quoted for a

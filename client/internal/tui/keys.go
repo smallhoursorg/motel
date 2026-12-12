@@ -44,6 +44,9 @@ var (
 	// and so nothing opens: only scrolling, leaving help, r and q.
 	stops = []model.Screen{model.ScreenRefused, model.ScreenStopHelp}
 	all   = append(append([]model.Screen{}, every...), model.ScreenStopHelp)
+	// paged are the screens drawn on the page and scrolled by it: the
+	// logs screen is drawn there too, but scrolls its lines itself.
+	paged = []model.Screen{model.ScreenMe, model.ScreenBox, model.ScreenBackups, model.ScreenAlerts, model.ScreenRules, model.ScreenAppRules, model.ScreenMetrics, model.ScreenBoxMetrics, model.ScreenHelp, model.ScreenRefused, model.ScreenStopHelp}
 	// notLogs is all but the logs screen, whose lines scroll by its own
 	// keys (with an overlay open, the overlay's).
 	notLogs = slices.DeleteFunc(slices.Clone(all), func(s model.Screen) bool { return s == model.ScreenLogs })
@@ -93,6 +96,7 @@ var bindings = []binding{
 	{"g", "its numbers over time: every app's memory and cpu, moteld's, requests, 5xx share, disk free", []model.Screen{model.ScreenBox}, closed, rune1('g'), done(func(u *UI, _ model.View) { u.openBoxMetrics() })},
 	{"t", "another window: 1h, 24h, 7d, 14d", []model.Screen{model.ScreenMetrics, model.ScreenBoxMetrics}, closed, rune1('t'), done(func(u *UI, _ model.View) { u.nextRange() })},
 	{"l", "its own lines, as the box's journal holds them, followed (a logs grant)", []model.Screen{model.ScreenApp}, closed, rune1('l'), done(func(u *UI, v model.View) { u.openLogs(v.App) })},
+	{"r", "its alert rules, as :rules <app> lists them", []model.Screen{model.ScreenApp}, closed, rune1('r'), done(func(u *UI, v model.View) { u.open(model.View{Screen: model.ScreenAppRules, App: v.App}) })},
 	{"/", "filter by name; /! keeps only marked rows", []model.Screen{model.ScreenApps}, closed, rune1('/'), done(func(u *UI, _ model.View) { u.ask('/') })},
 	{"s", "sort: attention, name, memory, 5xx", []model.Screen{model.ScreenApps}, closed, rune1('s'), done(func(u *UI, _ model.View) { u.sort++ })},
 	{"w", "wrap long lines (off: a line stays a line)", []model.Screen{model.ScreenRecord, model.ScreenLogs}, closed, rune1('w'), done(func(u *UI, v model.View) {
@@ -153,7 +157,7 @@ var bindings = []binding{
 	{"End", "the newest line, following again", []model.Screen{model.ScreenLogs}, closed, keys(tcell.KeyEnd), done(func(u *UI, v model.View) { u.S.LogsEnd(v.App) })},
 	{"PgUp PgDn Home End", "move by a page, to the start or the end", notLogs, either, keys(tcell.KeyPgUp, tcell.KeyPgDn, tcell.KeyHome, tcell.KeyEnd), pass},
 	{"PgUp PgDn Home End", "scroll the overlay", []model.Screen{model.ScreenLogs}, open, keys(tcell.KeyPgUp, tcell.KeyPgDn, tcell.KeyHome, tcell.KeyEnd), pass},
-	{"↑ ↓", "scroll", []model.Screen{model.ScreenMe, model.ScreenBox, model.ScreenBackups, model.ScreenAlerts, model.ScreenRules, model.ScreenAppRules, model.ScreenMetrics, model.ScreenBoxMetrics, model.ScreenHelp, model.ScreenRefused, model.ScreenStopHelp}, closed, keys(tcell.KeyUp, tcell.KeyDown), pass},
+	{"↑ ↓", "scroll", paged, closed, keys(tcell.KeyUp, tcell.KeyDown), pass},
 	{"↑ ↓", "scroll the overlay", reading, open, keys(tcell.KeyUp, tcell.KeyDown), pass},
 	{"c", "the motel command for this view", reading, either, rune1('c'), done(func(u *UI, _ model.View) { u.overlay = 1; u.show() })},
 	{"y", "what the box said, as JSON", reading, either, rune1('y'), done(func(u *UI, _ model.View) { u.overlay = 2; u.show() })},
