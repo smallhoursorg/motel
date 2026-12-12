@@ -21,4 +21,4 @@ ALERTS
     instance  wiki.example.com
     summary   the certificate for wiki.example.com could not be renewed; it exp…
 
-↑↓ scroll  y json  c command  esc back  ? more
+↑↓ scroll  y json  c command  ? more  q quit

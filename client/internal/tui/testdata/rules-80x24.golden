@@ -21,4 +21,4 @@ RULES, as the box alerts on them
     rule      disk_low
     fires     >= 80 % warning, >= 90 % critical, each clears 5 % under
     now       /var/lib/liveswap 84.2 % (40s ago) · firing at warning
-↑↓ scroll  y json  c command  esc back  ? more
+↑↓ scroll  y json  c command  ? more  q quit

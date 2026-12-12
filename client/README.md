@@ -759,7 +759,7 @@ their fixes, and of its second part; the others are fixed:
 | The title bar's `whoami failed; 46s old:` says the age of whoami's answer and not `stale` while whoami is marked by a wake (`whoami failed; 46s old: v0.7.0 · alice@example.com …`, whoami marked). The words are main's, and were so before #639 | 2 | 4 | 3 | 24 | 1, 2 (say `stale` there while whoami is marked) | owed: over the bar, but #639 leaves the title bar as it is; for the change of the title bar's own the count's row above names |
 | After a wake, an answer to a read that was in flight when the machine slept clears `stale`, though it may be from before the sleep, and it is shown as of when it came, with no `stale`, until that read's next turn: the open app's status 5 s; an app's alerts on its screen 15 s (the box's alerts under a viewer's watch 15 s); the box, its backups, alerts and rules, an app's rules and a series 30 s; another app's status and alerts their cycle, 30 s or more with many apps; the list and who am I 60 s (whoami 5 minutes off its screen, and the wake's ask of whoami, the list and the open app's status is put back to that turn when that read was the one in flight). The apps rows were so before; #639 makes it every screen's | 2 | 3 | 3 | 18 | 3 (a new state, the wake's time, to keep the mark for an answer to a read taken before it, and a re-ask of that read; the one tried in #639 brought in faults in both) | owed: a single fault, so fixed by the rule; the fix tried in #639 brought in faults two reviews found, and was taken out by the owner's decision. #688, which first asks whether it happens on a real suspend |
 | After a wake, a fresh answer can be shown as `stale` for up to its read's interval: the wake is seen only at the next tick of the clock, up to 1 s after the machine resumes (`Tick`), and a read taken and answered before that tick is marked by it (`wakeLocked`) and keeps the word until its next turn. Forced on the fake clock: `:box … as of 14:15:20 UTC · 0s ago · stale` for 30 s after a 2-minute sleep; 30 s for the backups, the box's rules, an app's rules and the metrics, 5 s for an app's status, 1 s for who am I, 15 s for `:alerts` after a 1-hour sleep. It takes an answer inside that sub-second window, so a network up at once; after a sleep past the 10-minute pause only whoami and the watch's reads are taken before the tick. The apps rows were so before; #639 makes it every screen's. Not run on a real suspend | 2 | 3 | 3 | 18 | 3 (the wake seen before the reads resume, or the reads in that window kept unmarked) | owed: a single fault, so fixed by the rule; the owner has said no more engine changes in #639. #688, with the row above |
-| At 60 columns a crumb that says both `stale` and `the last read failed` (a read failed after a wake) takes the row: `as of 14:12:40 UTC · 46s ago · stale · the last read failed` is 59 cells, and the screen's name on its left is not drawn until the read answers. Before #639 the failure alone left 8 cells of it | 2 | 3 | 3 | 18 | 2 (a shorter right side when the row cannot hold the name too) | owed: #639 leaves the crumb's layout as it is; the word is never what is cut. For a change of the crumb's own |
+| At 60 columns a crumb that says both `stale` and `the last read failed` (a read failed after a wake) takes the row: `as of 14:12:40 UTC · 46s ago · stale · the last read failed` is 59 cells, and below a tab's first screen (where the left side is empty) the path on its left is not drawn until the read answers. Before #639 the failure alone left 8 cells of it | 2 | 3 | 3 | 18 | 2 (a shorter right side when the row cannot hold the name too) | owed: #639 leaves the crumb's layout as it is; the word is never what is cut. For a change of the crumb's own |
 
 ## The TUI
 
@@ -843,7 +843,7 @@ app's, and says why a panel is absent (no app ran; none behind
 moteld older than the read is said as the box's other reads say it. It says the window, its step and its end with
 that end's age, and what its deploy marks are; then a plot a panel the
 box sent and the client knows, as tall as lets the first be whole on
-the page, three rows at the least (at 60x16, six rows of four dots
+the page, three rows at the least (at 60x16, five rows of four dots
 each), above each its
 newest value with its time and age and, on a row of its own, its
 highest and lowest with their times, those two again at the top and
@@ -994,8 +994,11 @@ without reverse video. A tab the person may not view is dim: someone
 who is not a viewer of the box may view apps and me only; a digit for a
 dim tab opens nothing, and the crumb's row says why until the next
 key (`3 alerts is for a viewer of the box; 6 me lists your roles`); Tab
-and Shift-Tab skip it. The alerts tab carries the title bar's count of
-what fires, its shortest form (`✖2`, `?`), from the reads the title bar
+and Shift-Tab skip it. When whoami's answer leaves the person unable to view the tab in
+front (a role on the box taken away), the apps tab comes to the front
+and the crumb's row says why, in the same words; that tab's screens are
+kept as they were left, for a role that returns. The alerts tab carries the title bar's count of
+what fires, in its tiny form (`✖2`, `✖2?`, `?`), from the reads the title bar
 already makes, and only where the person may view the box's alerts.
 Each tab keeps its own screens, one over another, and where each was
 scrolled: a digit, Tab or Shift-Tab opens a tab as it was left. An
@@ -1003,13 +1006,13 @@ app's screens are in the apps tab, and the box's metrics over the box
 screen in the box tab; help is over the screen it was asked on, in that
 screen's tab. esc goes back one screen inside the tab in front: it never
 changes the tab and never quits, and on a tab's first screen it does
-nothing. On a tab's first screen the crumb's left side is empty, since
+nothing but close `c` or `y`, so that screen's footer leaves it out. On a tab's first screen the crumb's left side is empty, since
 the tab row names that screen; deeper in a tab it is the path (`apps ›
 billing`, `box › metrics 1h`). On a stop screen, and help over it, the
 tab row is drawn dim, the tab in front still in `[ ]`, and no digit or
 Tab opens anything. Under 80 columns the tabs are one space apart, two
-from 80: at 60 the row is whole with the alerts tab's count; narrower
-than the words allow, the tabs not in front keep their digits alone. `:` goes to a view in the command words (`:status blog`,
+from 80: at 60 the row is whole with the widest count the box can
+send (`✖500+?`). `:` goes to a view in the command words (`:status blog`,
 `:deploys blog <version>`, `:me`, `:box`, `:backups`, `:alerts`, `:rules`, `:rules blog`, `:metrics`, `:metrics blog 24h`, `:logs blog`); what is typed is held to the client's grammars, and a version to the box's own (at most 64 characters; `motel deploys` sends a longer one for the box to refuse), before anything is asked, and
 what is wrong is said on the prompt's row, which it takes whole (the
 crumb's right side left out), until the next key; Enter runs what is typed, Tab takes a completion. A word of

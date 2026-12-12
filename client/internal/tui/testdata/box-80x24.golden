@@ -21,4 +21,4 @@ Not shown here. On the box, over ssh: moteld's journal (journalctl -u moteld),
 
 
 
-↑↓ scroll  g metrics  y json  c cmd  esc back  ? more
+↑↓ scroll  g metrics  y json  c cmd  ? more  q quit

@@ -38,8 +38,11 @@ const (
 var (
 	reading = []model.Screen{model.ScreenApps, model.ScreenApp, model.ScreenRecord, model.ScreenMe, model.ScreenBox, model.ScreenBackups, model.ScreenAlerts, model.ScreenRules, model.ScreenAppRules, model.ScreenMetrics, model.ScreenBoxMetrics, model.ScreenLogs}
 	lists   = []model.Screen{model.ScreenApps, model.ScreenApp, model.ScreenRecord}
-	browse  = []model.Screen{model.ScreenApps, model.ScreenApp, model.ScreenRecord, model.ScreenMe, model.ScreenBox, model.ScreenBackups, model.ScreenAlerts, model.ScreenRules, model.ScreenAppRules, model.ScreenMetrics, model.ScreenBoxMetrics, model.ScreenLogs, model.ScreenHelp}
-	every   = append(append([]model.Screen{}, browse...), model.ScreenRefused)
+	// deeper are the screens that open over another in a tab, never its
+	// first: esc goes back from them alone.
+	deeper = []model.Screen{model.ScreenApp, model.ScreenRecord, model.ScreenAppRules, model.ScreenMetrics, model.ScreenBoxMetrics, model.ScreenLogs, model.ScreenHelp}
+	browse = []model.Screen{model.ScreenApps, model.ScreenApp, model.ScreenRecord, model.ScreenMe, model.ScreenBox, model.ScreenBackups, model.ScreenAlerts, model.ScreenRules, model.ScreenAppRules, model.ScreenMetrics, model.ScreenBoxMetrics, model.ScreenLogs, model.ScreenHelp}
+	every  = append(append([]model.Screen{}, browse...), model.ScreenRefused)
 	// stops are a stop screen and help over it, where nothing is asked
 	// and so nothing opens: only scrolling, leaving help, r and q.
 	stops = []model.Screen{model.ScreenRefused, model.ScreenStopHelp}
@@ -95,7 +98,7 @@ var bindings = []binding{
 	{"g", "its numbers over time: memory, cpu, requests, 5xx share, p95", []model.Screen{model.ScreenApp}, closed, rune1('g'), done(func(u *UI, v model.View) { u.openMetrics(v.App) })},
 	{"g", "its numbers over time: every app's memory and cpu, moteld's, requests, 5xx share, disk free", []model.Screen{model.ScreenBox}, closed, rune1('g'), done(func(u *UI, _ model.View) { u.open(u.boxMetrics()) })},
 	{"t", "another window: 1h, 24h, 7d, 14d", []model.Screen{model.ScreenMetrics, model.ScreenBoxMetrics}, closed, rune1('t'), done(func(u *UI, _ model.View) { u.nextRange() })},
-	{"l", "its own lines, as the box's journal holds them, followed (a logs grant)", []model.Screen{model.ScreenApp}, closed, rune1('l'), done(func(u *UI, v model.View) { u.openLogs(v.App) })},
+	{"l", "its own lines, as the box's journal holds them, followed (a logs grant)", []model.Screen{model.ScreenApp}, closed, rune1('l'), done(func(u *UI, v model.View) { u.open(u.logsView(v.App)) })},
 	{"r", "its alert rules, as :rules <app> lists them", []model.Screen{model.ScreenApp}, closed, rune1('r'), done(func(u *UI, v model.View) { u.open(model.View{Screen: model.ScreenAppRules, App: v.App}) })},
 	{"/", "filter by name; /! keeps only marked rows", []model.Screen{model.ScreenApps}, closed, rune1('/'), done(func(u *UI, _ model.View) { u.ask('/') })},
 	{"s", "sort: attention, name, memory, 5xx", []model.Screen{model.ScreenApps}, closed, rune1('s'), done(func(u *UI, _ model.View) { u.sort++ })},
@@ -186,7 +189,8 @@ var bindings = []binding{
 		return nil
 	}},
 	{":", "go to a view (Tab completes)", browse, either, rune1(':'), done(func(u *UI, _ model.View) { u.ask(':') })},
-	{"esc", "back one screen in this tab, or close the overlay; never quits", browse, either, keys(tcell.KeyEscape), done(func(u *UI, _ model.View) { u.back() })},
+	{"esc", "back one screen in this tab; never quits", deeper, closed, keys(tcell.KeyEscape), done(func(u *UI, _ model.View) { u.back() })},
+	{"esc", "close the overlay", reading, open, keys(tcell.KeyEscape), done(func(u *UI, _ model.View) { u.back() })},
 	{"esc", "back to why every read stopped", []model.Screen{model.ScreenStopHelp}, either, keys(tcell.KeyEscape), done(func(u *UI, _ model.View) { u.back() })},
 	{"?", "the keys of this screen", every, either, rune1('?'), done(func(u *UI, v model.View) {
 		if v.Screen == model.ScreenRefused {

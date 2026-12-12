@@ -21,4 +21,4 @@ you may not roll back, relaunch, deploy or push: no person may yet. Deploys come
 What the box knows of you is in its Caddyfile (person and grant lines), which
   the operator keeps. `motel key` prints the line to send them.
 
-↑↓ scroll  y json  c command  esc back  ? more
+↑↓ scroll  y json  c command  ? more  q quit

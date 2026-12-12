@@ -16,7 +16,7 @@ KEYS OF THE SCREEN BELOW
  1 2 3 4 5 6         a tab as it was left: box, apps, alerts, backups, rules, me
  tab shift-tab       the next, the previous tab you may view
  :                   go to a view (Tab completes)
- esc                 back one screen in this tab, or close the overlay; never quits
+ esc                 close the overlay (with c or y open)
  ?                   the keys of this screen
  q                   quit
 

@@ -59,8 +59,9 @@ type UI struct {
 	inFront    model.View
 	inFrontTab model.Screen
 	inFrontAt  int
-	// notice is what the : line said of what was typed, shown in the
-	// crumb's place until the next key.
+	// notice is what the : line said of what was typed, or why a tab
+	// did not open or left the front (shutSays), shown in the crumb's
+	// place until the next key.
 	notice model.Line
 	// overKey is what the overlay was last made of.
 	overKey overKey
@@ -241,16 +242,17 @@ func (u *UI) show() {
 	v, now := u.top(), u.now()
 	// Kept while the view left in front is still at its place (a : word
 	// cut its tab and put it back, as :metrics puts the box screen back);
-	// pruned with the views no longer at theirs.
+	// pruned with the views no longer at theirs. Only the tab in front's
+	// stack changes under a kept scroll: a : word that opens another tab
+	// cuts that tab's.
 	if slices.Contains(paged, u.inFront.Screen) {
 		row, _ := u.page.GetScrollOffset()
 		u.places[u.inFrontTab].scrolls[u.inFrontAt] = scrolled{u.inFront, row}
 	}
-	for _, p := range u.places {
-		for d, s := range p.scrolls {
-			if d >= len(p.stack) || p.stack[d] != s.v {
-				delete(p.scrolls, d)
-			}
+	p := u.here()
+	for d, s := range p.scrolls {
+		if d >= len(p.stack) || p.stack[d] != s.v {
+			delete(p.scrolls, d)
 		}
 	}
 	scroll := u.here().scrolls[len(u.stack())-1].row
@@ -446,10 +448,11 @@ func (u *UI) shown(v model.View) []model.Job {
 	return nil
 }
 
-// openLogs is l on an app's screen: its lines, read afresh, over it.
-func (u *UI) openLogs(app string) {
+// logsView is app's logs screen, its lines read afresh: what l opens
+// over the app's screen and :logs in the apps tab.
+func (u *UI) logsView(app string) model.View {
 	u.S.LogsOpen(app, u.now())
-	u.open(model.View{Screen: model.ScreenLogs, App: app})
+	return model.View{Screen: model.ScreenLogs, App: app}
 }
 
 // openMetrics is g on an app's screen: its numbers over the window last
@@ -527,6 +530,7 @@ func (u *UI) stopped() {
 		// empty, as at a start.
 		u.places, u.tab = newPlaces(), model.ScreenApps
 		u.here().stack = []model.View{{Screen: model.ScreenRefused}}
+		u.inFront = model.View{}
 		u.closeLine()
 		u.filter, u.appRows, u.deployRows, u.overKey = "", nil, nil, overKey{}
 		u.apps.Clear()
@@ -546,6 +550,7 @@ func (u *UI) stopped() {
 		}
 		u.show()
 	}
+	u.lostTab()
 }
 
 // closeLine closes the : line and any overlay: nothing on them is asked

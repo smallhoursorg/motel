@@ -27,4 +27,4 @@ RULES, as the box alerts on them
     guard     >= 20: at least 20 responses sent over 5m: under it, too few to judge
     now       shop 6.12 % (1m ago) · pending since 14:08 UTC (4m ago)
     now       wiki 0.4 % (1m ago) · inactive
-↑↓ scroll  y json  c command  esc back  ? more
+↑↓ scroll  y json  c command  ? more  q quit

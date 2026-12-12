@@ -141,12 +141,10 @@ func (u *UI) run(text string) {
 		if !ok {
 			return
 		}
-		lv := model.View{Screen: model.ScreenLogs, App: a}
-		if u.top() == lv {
+		if u.top() == (model.View{Screen: model.ScreenLogs, App: a}) {
 			return
 		}
-		u.S.LogsOpen(a, u.now())
-		appsTab(a, lv)
+		appsTab(a, u.logsView(a))
 	case "whoami", "me":
 		u.goTo(model.ScreenMe, model.View{Screen: model.ScreenMe})
 	case "box":

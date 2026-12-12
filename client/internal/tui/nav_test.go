@@ -16,8 +16,9 @@ import (
 // TestBoxWideWordsOpenTheirTab: a box-wide : word (me, box, backups,
 // alerts, rules and metrics alone) opens its tab afresh, on its screen,
 // help over it dropped, whatever was in front, and leaves the apps tab
-// as it was: the list, or an app's screen, under help pressed there. Typed on its own view it
-// changes nothing, an overlay open on it too; esc there does nothing.
+// as it was: the list, or an app's screen, under help pressed there.
+// Typed on its own view it changes nothing, an overlay open on it too;
+// esc there does nothing.
 func TestBoxWideWordsOpenTheirTab(t *testing.T) {
 	apps := model.View{Screen: model.ScreenApps}
 	for _, under := range [][]model.View{{apps}, {apps, app("blog")}} {

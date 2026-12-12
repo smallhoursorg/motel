@@ -78,17 +78,36 @@ func (u *UI) mayView(tab model.Screen) bool {
 // person may not view opens nothing, and the : line's row says why.
 func (u *UI) toTab(tab model.Screen) {
 	if !u.mayView(tab) {
-		says := tabName(tab) + " is for a viewer of the box; " + tabName(model.ScreenMe) + " lists your roles"
-		if !u.S.Trusted() {
-			says = "not known yet whether you view the box: whoami has not said"
-		}
-		u.notice = model.Line{{T: termtext.From(says), C: model.Warn}}
+		u.notice = u.shutSays(tab)
 		return
 	}
 	if tab == u.tab {
 		return
 	}
 	u.tab = tab
+	u.overlay = 0
+	u.show()
+}
+
+// shutSays is why tab, one the person may not view, does not open.
+func (u *UI) shutSays(tab model.Screen) model.Line {
+	says := tabName(tab) + " is for a viewer of the box; " + tabName(model.ScreenMe) + " lists your roles"
+	if !u.S.Trusted() {
+		says = "not known yet whether you view the box: whoami has not said"
+	}
+	return model.Line{{T: termtext.From(says), C: model.Warn}}
+}
+
+// lostTab is an answer that leaves the person unable to view the tab in
+// front (whoami no longer lists a role on the box): the apps tab comes
+// to the front, so nothing of the box is asked for, and the : line's
+// row says why. The tab's screens are kept, for a role that returns.
+func (u *UI) lostTab() {
+	if u.mayView(u.tab) || !u.S.Trusted() || slices.ContainsFunc(u.stack(), func(v model.View) bool { return v.Screen == model.ScreenRefused }) {
+		return
+	}
+	u.notice = u.shutSays(u.tab)
+	u.tab = model.ScreenApps
 	u.overlay = 0
 	u.show()
 }
@@ -129,12 +148,17 @@ func (u *UI) goTo(tab model.Screen, vs ...model.View) {
 // tabLine is the tab row at w cells: each tab's digit and word, the one
 // in front (front, an index in tabs) in [ ] and reversed, so it reads
 // without colour or reverse video, one the person may not view (shut)
-// dim, and the alerts tab's count after its word (mark, nil for none).
-// On a stop screen (inert) every tab is dim. Under 80 columns the tabs
-// are one space apart, two from 80; narrower than the words allow, the
-// tabs not in front lose their words and keep their digits.
+// dim, and the alerts tab's count after its word (mark, nil for none)
+// unless that tab is dim. On a stop screen (inert) every tab is dim.
+// Under 80 columns the tabs are one space apart, two from 80; with the
+// widest mark the row is whole at 60 columns, the smallest window
+// (TestTabRowWholeAt60).
 func tabLine(front int, shut func(int) bool, inert bool, mark model.Line, w int) model.Line {
-	full, short := make([]model.Line, len(tabs)), make([]model.Line, len(tabs))
+	sep := " "
+	if w >= 80 {
+		sep = "  "
+	}
+	var out model.Line
 	for i, t := range tabs {
 		c := model.Plain
 		switch {
@@ -143,54 +167,28 @@ func tabLine(front int, shut func(int) bool, inert bool, mark model.Line, w int)
 		case i == front:
 			c = model.Chosen
 		}
-		d := strconv.Itoa(i + 1)
-		word := d + " " + t.word
+		word := strconv.Itoa(i+1) + " " + t.word
 		if i == front {
 			word = "[" + word + "]"
 		}
-		full[i] = model.Line{{T: termtext.From(word), C: c}}
-		short[i] = model.Line{{T: termtext.From(d), C: c}}
-		if i == front {
-			short[i] = full[i]
+		if i > 0 {
+			out = append(out, model.Seg{T: termtext.From(sep)})
 		}
+		out = append(out, model.Seg{T: termtext.From(word), C: c})
 		if t.screen == model.ScreenAlerts && mark != nil && c != model.Dim {
-			full[i] = append(append(full[i], model.Seg{T: termtext.From(" ")}), mark...)
-			short[i] = append(append(short[i], model.Seg{T: termtext.From(" ")}), mark...)
+			out = append(append(out, model.Seg{T: termtext.From(" ")}), mark...)
 		}
 	}
-	join := func(ls []model.Line, sep string) model.Line {
-		var out model.Line
-		for i, l := range ls {
-			if i > 0 {
-				out = append(out, model.Seg{T: termtext.From(sep)})
-			}
-			out = append(out, l...)
-		}
-		return out
-	}
-	tries := []model.Line{join(full, " "), join(short, " ")}
-	if w >= 80 {
-		tries = append([]model.Line{join(full, "  ")}, tries...)
-	}
-	for _, l := range tries {
-		if l.Width(door.Width) <= w {
-			return l
-		}
-	}
-	return tries[len(tries)-1].Cut(w, door.Width)
+	return out.Cut(w, door.Width)
 }
 
 // tabRow is the tab row as this frame draws it. The alerts tab's count
-// is the title bar's, from the reads already made, and only where the
-// person may view the box's alerts: for anyone else it counts their
-// apps' alerts.
+// is the title bar's, from the reads already made; the tab is dim for
+// anyone who may not view the box's alerts, whose title bar counts
+// their apps' alerts.
 func (u *UI) tabRow(now time.Time) model.Line {
 	top := u.top().Screen
 	inert := top == model.ScreenRefused || top == model.ScreenStopHelp
-	var mark model.Line
-	if u.S.BoxViewer() {
-		mark = u.S.Mark(now).Tiny
-	}
 	shut := func(i int) bool { return !u.mayView(tabs[i].screen) }
-	return tabLine(tabAt(u.tab), shut, inert, mark, u.w)
+	return tabLine(tabAt(u.tab), shut, inert, u.S.Mark(now).Tiny, u.w)
 }

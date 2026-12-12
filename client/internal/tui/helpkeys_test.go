@@ -18,13 +18,13 @@ import (
 // table, or moved off a screen, fails TestHelpIsTheKeys.
 var helpKeys = map[model.Screen][]string{
 	model.ScreenApps:       {"enter", "d", "/", "s", "j k ↑ ↓", "PgUp PgDn Home End", "↑ ↓", "c", "y", "P", "ctrl-r", "1 2 3 4 5 6", "tab shift-tab", ":", "esc", "?", "q"},
-	model.ScreenApp:        {"enter", "d", "g", "l", "r", "j k ↑ ↓", "PgUp PgDn Home End", "↑ ↓", "c", "y", "P", "ctrl-r", "1 2 3 4 5 6", "tab shift-tab", ":", "esc", "?", "q"},
-	model.ScreenMetrics:    {"t", "PgUp PgDn Home End", "↑ ↓", "↑ ↓", "c", "y", "P", "ctrl-r", "1 2 3 4 5 6", "tab shift-tab", ":", "esc", "?", "q"},
-	model.ScreenRecord:     {"w", "p n", "j k ↑ ↓", "PgUp PgDn Home End", "↑ ↓", "c", "y", "P", "ctrl-r", "1 2 3 4 5 6", "tab shift-tab", ":", "esc", "?", "q"},
-	model.ScreenLogs:       {"w", "j k ↑ ↓", "PgUp PgDn Home", "End", "PgUp PgDn Home End", "↑ ↓", "c", "y", "P", "ctrl-r", "1 2 3 4 5 6", "tab shift-tab", ":", "esc", "?", "q"},
+	model.ScreenApp:        {"enter", "d", "g", "l", "r", "j k ↑ ↓", "PgUp PgDn Home End", "↑ ↓", "c", "y", "P", "ctrl-r", "1 2 3 4 5 6", "tab shift-tab", ":", "esc", "esc", "?", "q"},
+	model.ScreenMetrics:    {"t", "PgUp PgDn Home End", "↑ ↓", "↑ ↓", "c", "y", "P", "ctrl-r", "1 2 3 4 5 6", "tab shift-tab", ":", "esc", "esc", "?", "q"},
+	model.ScreenRecord:     {"w", "p n", "j k ↑ ↓", "PgUp PgDn Home End", "↑ ↓", "c", "y", "P", "ctrl-r", "1 2 3 4 5 6", "tab shift-tab", ":", "esc", "esc", "?", "q"},
+	model.ScreenLogs:       {"w", "j k ↑ ↓", "PgUp PgDn Home", "End", "PgUp PgDn Home End", "↑ ↓", "c", "y", "P", "ctrl-r", "1 2 3 4 5 6", "tab shift-tab", ":", "esc", "esc", "?", "q"},
 	model.ScreenMe:         {"PgUp PgDn Home End", "↑ ↓", "↑ ↓", "c", "y", "P", "ctrl-r", "1 2 3 4 5 6", "tab shift-tab", ":", "esc", "?", "q"},
 	model.ScreenBox:        {"g", "PgUp PgDn Home End", "↑ ↓", "↑ ↓", "c", "y", "P", "ctrl-r", "1 2 3 4 5 6", "tab shift-tab", ":", "esc", "?", "q"},
-	model.ScreenBoxMetrics: {"t", "PgUp PgDn Home End", "↑ ↓", "↑ ↓", "c", "y", "P", "ctrl-r", "1 2 3 4 5 6", "tab shift-tab", ":", "esc", "?", "q"},
+	model.ScreenBoxMetrics: {"t", "PgUp PgDn Home End", "↑ ↓", "↑ ↓", "c", "y", "P", "ctrl-r", "1 2 3 4 5 6", "tab shift-tab", ":", "esc", "esc", "?", "q"},
 	model.ScreenHelp:       {"PgUp PgDn Home End", "↑ ↓", "1 2 3 4 5 6", "tab shift-tab", ":", "esc", "?", "q"},
 	model.ScreenRefused:    {"PgUp PgDn Home End", "↑ ↓", "P", "r", "?", "q"},
 	model.ScreenStopHelp:   {"PgUp PgDn Home End", "↑ ↓", "r", "esc", "q"},

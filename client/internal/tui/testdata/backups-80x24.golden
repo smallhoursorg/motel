@@ -21,4 +21,4 @@ what the box says
   info     shop: ok: last complete backup 2026-11-15 07:01 UTC, snapshot 7d2b9e…
   info     shop: restore last proven: 2026-11-12 03:10 UTC, snapshot 0c7e5d12
   info     wiki: pending first run: no data at /var/lib/liveswap/wiki/shared yet
-↑↓ scroll  y json  c command  esc back  ? more
+↑↓ scroll  y json  c command  ? more  q quit

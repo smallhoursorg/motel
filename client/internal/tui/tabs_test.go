@@ -2,13 +2,17 @@ package tui
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gdamore/tcell/v2"
 
 	"github.com/smallhoursorg/motel/client/internal/tui/demo"
+	"github.com/smallhoursorg/motel/client/internal/tui/door"
 	"github.com/smallhoursorg/motel/client/internal/tui/model"
+	"github.com/smallhoursorg/motel/liveswap/wire"
 )
 
 // appsOnly makes the person a viewer of one app, not of the box.
@@ -102,12 +106,9 @@ func TestTabOrderAndKeys(t *testing.T) {
 			t.Errorf("%v moved to tab %d", k, tb)
 		}
 	}
-	h.on(func() {
-		h.u.key(tcell.NewEventKey(tcell.KeyRune, '3', tcell.ModShift))
-		h.u.key(tcell.NewEventKey(tcell.KeyRight, 0, tcell.ModShift))
-	})
-	if tb := h.tab(); tb != model.ScreenAlerts {
-		t.Errorf("a digit with Shift is that digit: tab %d", tb)
+	h.on(func() { h.u.key(tcell.NewEventKey(tcell.KeyRight, 0, tcell.ModShift)) })
+	if tb := h.tab(); tb != model.ScreenApps {
+		t.Errorf("Shift-→ moved to tab %d", tb)
 	}
 }
 
@@ -189,6 +190,19 @@ func TestEscInsideTheTab(t *testing.T) {
 	h.press(tcell.KeyEscape, tcell.KeyEscape, tcell.KeyEscape)
 	if tb, v := h.tab(), h.top(); tb != model.ScreenApps || v.Screen != model.ScreenApps {
 		t.Errorf("esc past the apps list: tab %d, %+v", tb, v)
+	}
+	// Nor do a first screen's footer and help offer esc, but to close an
+	// overlay.
+	for i, tb := range tabs {
+		h.press(string(rune('1' + i)))
+		if f := footer(h); strings.Contains(f, "esc") {
+			t.Errorf("tab %d's first screen: the footer is %q", i+1, f)
+		}
+		for _, l := range strings.Split(keyHelp(tb.screen), "\n") {
+			if strings.HasPrefix(l, " esc ") && !strings.HasSuffix(l, "close the overlay (with c or y open)") {
+				t.Errorf("tab %d's first screen: help lists %q", i+1, l)
+			}
+		}
 	}
 }
 
@@ -316,9 +330,8 @@ func TestStopScreenTabs(t *testing.T) {
 	}
 }
 
-// TestTabRowWidths: the tab row whole at 60 columns, the tabs one space
-// apart below 80 and two from 80; narrower than the words allow, the
-// tabs not in front keep their digits alone.
+// TestTabRowWidths: the tabs one space apart below 80 columns and two
+// from 80.
 func TestTabRowWidths(t *testing.T) {
 	mark := ownLine("✖2")
 	open := func(int) bool { return false }
@@ -331,8 +344,6 @@ func TestTabRowWidths(t *testing.T) {
 		{79, 3, "1 box 2 apps 3 alerts ✖2 [4 backups] 5 rules 6 me"},
 		{80, 1, "1 box  [2 apps]  3 alerts ✖2  4 backups  5 rules  6 me"},
 		{100, 5, "1 box  2 apps  3 alerts ✖2  4 backups  5 rules  [6 me]"},
-		{48, 1, "1 [2 apps] 3 ✖2 4 5 6"},
-		{30, 3, "1 2 3 ✖2 [4 backups] 5 6"},
 	} {
 		if got := tabLine(c.front, open, false, mark, c.w).Text(); got != c.want {
 			t.Errorf("%d columns: %q, want %q", c.w, got, c.want)
@@ -342,6 +353,178 @@ func TestTabRowWidths(t *testing.T) {
 		h := start(t, w, 16, nil)
 		if row, _ := tabRowCells(h); row != "1 box [2 apps] 3 alerts ✖2 4 backups 5 rules 6 me" {
 			t.Errorf("%d columns: the tab row is drawn %q", w, row)
+		}
+	}
+}
+
+// TestTabRowWholeAt60: with the widest count the box can send (all it
+// holds past BoxAlertsMax, old), every tab's word is whole at 60
+// columns, the smallest window, whichever tab is in front.
+func TestTabRowWholeAt60(t *testing.T) {
+	mark := ownLine("✖" + strconv.Itoa(wire.BoxAlertsMax) + "+?")
+	open := func(int) bool { return false }
+	for front := range tabs {
+		l := tabLine(front, open, false, mark, 60)
+		got := l.Text()
+		if w := l.Width(door.Width); w > 60 || strings.Contains(got, "…") {
+			t.Errorf("tab %d in front: %q, %d cells", front+1, got, w)
+		}
+		for i, tb := range tabs {
+			if !strings.Contains(got, strconv.Itoa(i+1)+" "+tb.word) {
+				t.Errorf("tab %d in front: %q has no %d %s", front+1, got, i+1, tb.word)
+			}
+		}
+	}
+}
+
+// TestAnotherKeyEmptiesEveryTab: after an answer about another key, and
+// r with the right one, every tab is on its first screen at the top, as
+// at a start, whichever tab was in front and however each was scrolled.
+func TestAnotherKeyEmptiesEveryTab(t *testing.T) {
+	h := start(t, 60, 16, nil)
+	h.press("3", tcell.KeyDown, tcell.KeyDown, "2", tcell.KeyEnter, "6", tcell.KeyDown, tcell.KeyDown, tcell.KeyDown)
+	offset := func() int {
+		var off int
+		h.on(func() { off, _ = h.u.page.GetScrollOffset() })
+		return off
+	}
+	if off := offset(); off != 3 {
+		t.Fatalf("me is not scrolled: offset %d", off)
+	}
+	h.fake.Body("whoami.json", otherKey)
+	h.now = h.now.Add(model.MeAlways)
+	h.pump()
+	if tb, st := h.tab(), h.stack(); tb != model.ScreenApps || !slices.Equal(st, []model.View{{Screen: model.ScreenRefused}}) {
+		t.Fatalf("after an answer about another key: tab %d, %+v", tb, st)
+	}
+	delete(h.fake.Bodies, "whoami.json")
+	h.press("r")
+	for _, c := range []struct {
+		key string
+		tab model.Screen
+	}{{"6", model.ScreenMe}, {"3", model.ScreenAlerts}, {"2", model.ScreenApps}} {
+		h.press(c.key)
+		if st := h.stack(); !slices.Equal(st, []model.View{{Screen: c.tab}}) {
+			t.Errorf("%s after r: %+v", c.key, st)
+		}
+		if off := offset(); c.tab != model.ScreenApps && off != 0 {
+			t.Errorf("%s after r opens at offset %d", c.key, off)
+		}
+	}
+}
+
+// TestLosingTheBoxRole: an answer of whoami that no longer lists a role
+// on the box, with a tab of the box's in front, brings the apps tab to
+// the front, says why on the : line's row, and asks nothing more of the
+// box; the role back, the tab is as it was left, help over its screen
+// and that screen scrolled.
+func TestLosingTheBoxRole(t *testing.T) {
+	h := start(t, 60, 16, nil)
+	h.press("5")
+	h.pump()
+	h.press(tcell.KeyDown)
+	var off int
+	h.on(func() { off, _ = h.u.page.GetScrollOffset() })
+	if off != 1 {
+		t.Fatalf("the rules are not scrolled: offset %d", off)
+	}
+	h.press("?")
+	h.fake.Body("whoami.json", `{"name":"alice@example.com","key":"SHA256:SAMPLE0000000000000000000000000000000000000","roles":[{"role":"viewer","scope":"app:blog"}],"box":"deploy.example.com","version":"v0.7.0","protocol":1,"token_expires_at":"@9m"}`)
+	h.now = h.now.Add(model.MeAlways)
+	h.pump()
+	if tb, v := h.tab(), h.top(); tb != model.ScreenApps || v.Screen != model.ScreenApps {
+		t.Fatalf("after the role went: tab %d on %+v", tb, v)
+	}
+	if got, want := frameRows(h).crumb.text, "5 rules is for a viewer of the box; 6 me lists your roles"; got != want {
+		t.Errorf("the : line's row says %q, want %q", got, want)
+	}
+	before := len(h.fake.Calls)
+	h.now = h.now.Add(2 * time.Minute)
+	h.pump()
+	for _, c := range h.fake.Calls[before:] {
+		if c.Job.Kind == model.KBoxRules {
+			t.Errorf("the box's rules were asked for after the role went")
+		}
+	}
+	h.press("5")
+	if tb := h.tab(); tb != model.ScreenApps {
+		t.Errorf("5 opened tab %d without the role", tb)
+	}
+	delete(h.fake.Bodies, "whoami.json")
+	h.now = h.now.Add(model.MeAlways)
+	h.pump()
+	h.press("5")
+	if tb, st := h.tab(), h.stack(); tb != model.ScreenRules || !slices.Equal(st, []model.View{{Screen: model.ScreenRules}, {Screen: model.ScreenHelp}}) {
+		t.Errorf("5 with the role back: tab %d, %+v", tb, st)
+	}
+	h.press(tcell.KeyEscape)
+	h.on(func() { off, _ = h.u.page.GetScrollOffset() })
+	if off != 1 {
+		t.Errorf("the rules under help, the role back: offset %d", off)
+	}
+}
+
+// TestTabKeysCloseTheOverlay: a digit or Tab with c or y open closes it
+// and opens the tab.
+func TestTabKeysCloseTheOverlay(t *testing.T) {
+	h := start(t, 80, 24, nil)
+	for _, k := range []any{"3", tcell.KeyTab} {
+		h.press("y")
+		var overlay int
+		h.on(func() { overlay = h.u.overlay })
+		if overlay == 0 {
+			t.Fatalf("y opened no overlay")
+		}
+		from := h.tab()
+		h.press(k)
+		h.on(func() { overlay = h.u.overlay })
+		if tb := h.tab(); tb == from || overlay != 0 {
+			t.Errorf("%v with y open: tab %d, overlay %d", k, tb, overlay)
+		}
+	}
+}
+
+// TestNotKnownYet: before whoami has answered, a digit for a tab of the
+// box's opens nothing and says that it is not known yet.
+func TestNotKnownYet(t *testing.T) {
+	h := start(t, 60, 16, func(f *demo.Fake) { f.Set("whoami", fiveHundred()) })
+	if h.s.Me != nil || h.top().Screen != model.ScreenApps {
+		t.Fatalf("the fixtures: whoami %v, on %+v", h.s.Me, h.top())
+	}
+	h.press("1")
+	if tb := h.tab(); tb != model.ScreenApps {
+		t.Errorf("1 opened tab %d", tb)
+	}
+	if got, want := frameRows(h).crumb.text, "not known yet whether you view the box: whoami has not said"; got != want {
+		t.Errorf("the : line's row says %q, want %q", got, want)
+	}
+}
+
+// TestHelpOfTheTabInFront: help lists the keys of the screen under it in
+// the tab in front, not those of another tab's.
+func TestHelpOfTheTabInFront(t *testing.T) {
+	h := start(t, 100, 30, nil)
+	h.press(tcell.KeyEnter, "1", "?")
+	s := h.screen()
+	if !strings.Contains(s, "every app's memory and cpu") || strings.Contains(s, "enter record") || strings.Contains(s, "filter by name") {
+		t.Errorf("help over the box screen, an app open in the apps tab:\n%s", s)
+	}
+}
+
+// TestNewOnATabsScreen: New on a tab's first screen opens that tab; on
+// any other view, the apps tab with the view over its list.
+func TestNewOnATabsScreen(t *testing.T) {
+	for _, c := range []struct {
+		v     model.View
+		tab   model.Screen
+		stack []model.View
+	}{
+		{model.View{Screen: model.ScreenBackups}, model.ScreenBackups, []model.View{{Screen: model.ScreenBackups}}},
+		{record("blog", "e9a0b3f2c118"), model.ScreenApps, []model.View{{Screen: model.ScreenApps}, record("blog", "e9a0b3f2c118")}},
+	} {
+		h := startFrom(t, &sizedSim{tcell.NewSimulationScreen("UTF-8"), 80, 24}, nil, &c.v)
+		if tb, st := h.tab(), h.stack(); tb != c.tab || !slices.Equal(st, c.stack) {
+			t.Errorf("New on %+v: tab %d, %+v", c.v, tb, st)
 		}
 	}
 }
