@@ -413,11 +413,15 @@ func TestAnotherKeyEmptiesEveryTab(t *testing.T) {
 	}
 }
 
+// appRoleOnly is whoami's answer about the fixtures' key once its role
+// on the box is taken away: a viewer of blog alone.
+const appRoleOnly = `{"name":"alice@example.com","key":"SHA256:SAMPLE0000000000000000000000000000000000000","roles":[{"role":"viewer","scope":"app:blog"}],"box":"deploy.example.com","version":"v0.7.0","protocol":1,"token_expires_at":"@9m"}`
+
 // TestLosingTheBoxRole: an answer of whoami that no longer lists a role
 // on the box, with a tab of the box's in front, brings the apps tab to
 // the front, says why on the : line's row, and asks nothing more of the
-// box; the role back, the tab is as it was left, help over its screen
-// and that screen scrolled.
+// box, a : line being typed closed, or c or y open; the role back, the
+// tab is as it was left, help over its screen and that screen scrolled.
 func TestLosingTheBoxRole(t *testing.T) {
 	h := start(t, 60, 16, nil)
 	h.press("5")
@@ -428,15 +432,15 @@ func TestLosingTheBoxRole(t *testing.T) {
 	if off != 1 {
 		t.Fatalf("the rules are not scrolled: offset %d", off)
 	}
-	h.press("?")
-	h.fake.Body("whoami.json", `{"name":"alice@example.com","key":"SHA256:SAMPLE0000000000000000000000000000000000000","roles":[{"role":"viewer","scope":"app:blog"}],"box":"deploy.example.com","version":"v0.7.0","protocol":1,"token_expires_at":"@9m"}`)
+	h.press("?", ":", "rules bl")
+	h.fake.Body("whoami.json", appRoleOnly)
 	h.now = h.now.Add(model.MeAlways)
 	h.pump()
 	if tb, v := h.tab(), h.top(); tb != model.ScreenApps || v.Screen != model.ScreenApps {
 		t.Fatalf("after the role went: tab %d on %+v", tb, v)
 	}
-	if got, want := frameRows(h).crumb.text, "5 rules is for a viewer of the box; 6 me lists your roles"; got != want {
-		t.Errorf("the : line's row says %q, want %q", got, want)
+	if got, want := frameRows(h).crumb.text, "5 rules is for a viewer of the box; 6 me lists your roles"; got != want || h.row2() != "crumb" {
+		t.Errorf("the : line's row is the %s, saying %q, want %q", h.row2(), got, want)
 	}
 	before := len(h.fake.Calls)
 	h.now = h.now.Add(2 * time.Minute)
@@ -461,6 +465,15 @@ func TestLosingTheBoxRole(t *testing.T) {
 	h.on(func() { off, _ = h.u.page.GetScrollOffset() })
 	if off != 1 {
 		t.Errorf("the rules under help, the role back: offset %d", off)
+	}
+	h.press("y")
+	h.fake.Body("whoami.json", appRoleOnly)
+	h.now = h.now.Add(model.MeAlways)
+	h.pump()
+	var overlay int
+	h.on(func() { overlay = h.u.overlay })
+	if tb := h.tab(); tb != model.ScreenApps || overlay != 0 {
+		t.Errorf("the role gone with y open: tab %d, overlay %d", tb, overlay)
 	}
 }
 

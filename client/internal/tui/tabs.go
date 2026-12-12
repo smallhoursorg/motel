@@ -101,14 +101,16 @@ func (u *UI) shutSays(tab model.Screen) model.Line {
 // lostTab is an answer that leaves the person unable to view the tab in
 // front (whoami no longer lists a role on the box): the apps tab comes
 // to the front, so nothing of the box is asked for, and the : line's
-// row says why. The tab's screens are kept, for a role that returns.
+// row says why, a line being typed closed as a stop closes it. The
+// tab's screens are kept, for a role that returns.
 func (u *UI) lostTab() {
 	if u.mayView(u.tab) || !u.S.Trusted() || slices.ContainsFunc(u.stack(), func(v model.View) bool { return v.Screen == model.ScreenRefused }) {
 		return
 	}
+	u.closeLine()
+	door.SetInput(u.prompt, "")
 	u.notice = u.shutSays(u.tab)
 	u.tab = model.ScreenApps
-	u.overlay = 0
 	u.show()
 }
 
