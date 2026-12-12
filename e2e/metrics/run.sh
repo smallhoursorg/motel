@@ -428,8 +428,13 @@ echo "=== metrics 3a: the response observer ==="
 i=1
 while [ "$i" -le 20 ]; do curl -s -o /dev/null --max-time 5 "$PROXY/?n=$i"; i=$((i + 1)); done
 curl -s -o /dev/null --max-time 5 "$PROXY/same"
-hit=$(curl -s -o /dev/null -D - --max-time 5 "$PROXY/same" | tr -d '\r' | sed -n 's/^[Cc]ache-[Ss]tatus: //p')
-case "$hit" in *"; hit"*) pass "the cache answered the repeat: $hit" ;; *) fail "the repeat was no hit: '$hit'" ;; esac
+# The cache keeps Souin's default name, whose Cache-Status moteld takes
+# out of the response after observe has read it: the repeat shows as a
+# hit by its Age, and the hit is counted below.
+rep=$(curl -s -o /dev/null -D - --max-time 5 "$PROXY/same" | tr -d '\r')
+age=$(printf '%s\n' "$rep" | sed -n 's/^[Aa]ge: //p')
+cs=$(printf '%s\n' "$rep" | sed -n 's/^[Cc]ache-[Ss]tatus: //p')
+[ -n "$age" ] && [ -z "$cs" ] && pass "the cache answered the repeat (Age $age), and sent no Cache-Status" || fail "the repeat: Age '$age', Cache-Status '$cs'"
 for i in 1 2 3; do curl -s -o /dev/null --max-time 5 http://localhost:8085/; done
 a=$(wait_result requests 'motel_app_requests_total{app="blog",release="v1",class="2xx"} >= 22' 90) \
 	&& pass "motel_app_requests_total counts blog v1's 2xx" || fail "no 2xx count for blog v1: $(q 'motel_app_requests_total')"

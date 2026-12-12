@@ -5,8 +5,9 @@
 // (who motel tells, through Alertmanager: notify/DESIGN-notify.md) and
 // HTTP caching (Souin + Otter storage) compiled in.
 // It is distributed as its own binary and OS packages — see the repo
-// README — and behaves exactly like a custom Caddy build: same CLI,
-// same Caddyfile, same admin API.
+// README — and behaves like a custom Caddy build: same CLI, same
+// Caddyfile, same admin API. Its response headers name neither Caddy
+// nor Souin (quiet.go).
 package main
 
 import (

@@ -822,7 +822,8 @@ type reachWalk struct {
 
 // routes walks rs in Caddy's order, each route under the enclosing
 // verdict outer, and ends at the first handler that decides. top is the
-// server's own route list, whose routes are sites.
+// server's own route list, whose routes are sites, after the one
+// moteld's adapter puts first (quiet_headers, which is not terminal).
 func (w *reachWalk) routes(rs []adaptedRoute, outer matchVerdict, top bool) (reachEnd, *reachBlock) {
 	for _, r := range rs {
 		// Caddy checks a route's group before its matchers (v2.11.8
@@ -917,7 +918,7 @@ func classify(h adaptedHandler) handlerClass {
 	case "subroute":
 		return classSubroute
 	case "vars", "map", "log_append", "tracing",
-		"encode", "push", "hint_penaltybox":
+		"encode", "push", "hint_penaltybox", "quiet_headers":
 		return classPasses
 	case "headers":
 		if h.request {

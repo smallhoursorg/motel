@@ -28,7 +28,8 @@ import (
 // through caddytest, as Souin's own plugin tests do, so the module graph
 // under test is motel's, not Souin's.
 //
-// This is the one caddytest suite in the unit lane; liveswap's and
+// This package is the one caddytest suite in the unit lane, this file
+// and quietheaders_caddy_test.go; liveswap's and
 // penaltybox's are `integration`-tagged and run with -p 1 because they
 // all pin admin :2999 and http :9080. This one stays here because it
 // needs no systemd and nothing else in the root module listens on those
@@ -44,7 +45,9 @@ const otterCache = "otter\n\t\t\tttl 60s"
 
 // souinCaddyfile is one Caddy config: the global cache block with the
 // given body, and a localhost site that caches the upstream through a
-// cache directive with the given block (empty for a bare one).
+// cache directive with the given block (empty for a bare one). The
+// cache is named, so that its verdicts reach the client (moteld takes
+// a Cache-Status under Souin's default name out: quietheaders.go).
 func souinCaddyfile(cacheBlock, handlerBlock, upstream string) string {
 	if handlerBlock != "" {
 		handlerBlock = " {\n\t\t\t\t" + handlerBlock + "\n\t\t\t}"
@@ -54,6 +57,7 @@ func souinCaddyfile(cacheBlock, handlerBlock, upstream string) string {
 		admin localhost:2999
 		http_port 9080
 		cache {
+			cache_name rig
 			%s
 		}
 	}
@@ -118,20 +122,25 @@ type reply struct {
 	body   string
 }
 
-// cacheStatus is the Cache-Status header Souin sets, "Souin; hit; ..."
-// or "Souin; fwd=uri-miss; ...".
+// cacheStatus is the Cache-Status header Souin sets, "rig; hit; ..."
+// or "rig; fwd=uri-miss; ...".
 func (r reply) cacheStatus() string { return r.header.Get("Cache-Status") }
 
 func (r reply) hit() bool { return strings.Contains(r.cacheStatus(), "; hit") }
 
 // get requests the path on the cached site and fails the test on a
-// transport error; headers are name, value pairs. Call it from the test
-// goroutine only: concurrent collects errors from its workers instead.
+// transport error, or on a response without the cache's verdict, which
+// a test reading none (no hit) would otherwise pass on; headers are
+// name, value pairs. Call it from the test goroutine only: concurrent
+// collects errors from its workers instead.
 func (rig *souinRig) get(path string, headers ...string) reply {
 	rig.t.Helper()
 	got, err := rig.fetch(rig.url(path), headers...)
 	if err != nil {
 		rig.t.Fatal(err)
+	}
+	if !strings.HasPrefix(got.cacheStatus(), "rig;") {
+		rig.t.Fatalf("GET %s: Cache-Status %q, not the rig cache's verdict", path, got.cacheStatus())
 	}
 	return got
 }

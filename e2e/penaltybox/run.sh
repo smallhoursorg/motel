@@ -28,9 +28,10 @@ cheaders() {
 	curl -s -D - -o /dev/null -H "X-Forwarded-For: $1" "$CACHED_BASE/?$2"
 }
 
-# cache_status <client-ip> <query> -> prints the Cache-Status header value
-cache_status() {
-	cheaders "$1" "$2" | tr -d '\r' | awk -F': ' 'tolower($1)=="cache-status" {print $2}'
+# header_of <name> -> prints the named header's value from the headers
+# on stdin
+header_of() {
+	tr -d '\r' | awk -F': ' -v n="$1" 'tolower($1)==n {print $2}'
 }
 
 echo "=== waiting for e2e-motel to become ready ==="
@@ -166,16 +167,24 @@ else
 fi
 
 echo "=== scenario 7: Souin cache (Otter storage) works behind the module ==="
-cs=$(cache_status 10.7.7.1 "level=1&page=a")
-case "$cs" in
-*Souin*) pass "Souin answered on first request ($cs)" ;;
-*) fail "expected a Souin Cache-Status header, got '$cs'" ;;
-esac
-cs=$(cache_status 10.7.7.1 "level=1&page=a")
-case "$cs" in
-*hit*) pass "second request served from cache ($cs)" ;;
-*) fail "expected a cache hit on second request, got '$cs'" ;;
-esac
+# The cache keeps Souin's default name, whose Cache-Status moteld takes
+# out of the response; a hit shows by the Age it adds (RFC 9111).
+h=$(cheaders 10.7.7.1 "level=1&page=a")
+age=$(printf '%s' "$h" | header_of age)
+cs=$(printf '%s' "$h" | header_of cache-status)
+if [ -z "$age" ] && [ -z "$cs" ]; then
+	pass "first request went to the upstream, and no Cache-Status names the cache"
+else
+	fail "expected a miss with no Cache-Status, got Age '$age', Cache-Status '$cs'"
+fi
+h=$(cheaders 10.7.7.1 "level=1&page=a")
+age=$(printf '%s' "$h" | header_of age)
+cs=$(printf '%s' "$h" | header_of cache-status)
+if [ -n "$age" ] && [ -z "$cs" ]; then
+	pass "second request served from cache (Age $age), and no Cache-Status names the cache"
+else
+	fail "expected a hit with no Cache-Status, got Age '$age', Cache-Status '$cs'"
+fi
 
 echo "=== scenario 8: hint header stripped on cache MISS and HIT alike ==="
 # Fresh URL: first response is a miss (stored), second (other client) a hit.
@@ -190,7 +199,7 @@ if echo "$resp" | grep -qi '^x-rate-limit-level'; then
 else
 	pass "hint header stripped on cache-hit response"
 fi
-if ! echo "$resp" | tr -d '\r' | grep -i '^cache-status' | grep -q 'hit'; then
+if [ -z "$(printf '%s' "$resp" | header_of age)" ]; then
 	fail "scenario 8 second response was not a cache hit (Souin config issue?)"
 fi
 
@@ -215,6 +224,19 @@ if [ "$c" = "200" ]; then
 else
 	fail "expected 200 for distinct client on cached URL, got $c"
 fi
+
+echo "=== scenario 11: no response names the software behind it ==="
+# Proxied (:9080, to e2e-upstream, itself a moteld) and cached (:9090):
+# no Server header, no Via entry of Caddy's, nothing naming Caddy or
+# Souin at all.
+for h in "$(headers 10.11.11.1 "level=1")" "$(cheaders 10.11.11.1 "level=1&page=d")" "$(cheaders 10.11.11.1 "level=1&page=d")"; do
+	named=$(printf '%s' "$h" | tr -d '\r' | grep -iE '^server:|caddy|souin')
+	if [ -z "$named" ]; then
+		pass "no header names the software ($(printf '%s' "$h" | head -1 | tr -d '\r'))"
+	else
+		fail "a header names the software: $named"
+	fi
+done
 
 echo ""
 if [ "$FAILURES" -eq 0 ]; then

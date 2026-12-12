@@ -524,8 +524,12 @@ func TestReachJSON(t *testing.T) {
 		adapted []byte
 		want    string // "" reachable; "error" a plain error; else the refusal
 	}{
-		"the penaltybox hint ahead":        {adapted: reachJSON(`{"handle":[{"handler":"hint_penaltybox"}]},`, ""), want: ""},
-		"vars, map, log and tracing ahead": {adapted: reachJSON(`{"handle":[{"handler":"vars"},{"handler":"map"},{"handler":"log_append"},{"handler":"tracing"},{"handler":"timeouts"},{"handler":"push"},{"handler":"encode"},{"handler":"request_body"}]},`, ""), want: ""},
+		"the penaltybox hint ahead": {adapted: reachJSON(`{"handle":[{"handler":"hint_penaltybox"}]},`, ""), want: ""},
+		// moteld's adapter puts quiet_headers first in every server's
+		// routes, ahead of the sites.
+		"quiet_headers first, as moteld adapts": {adapted: reachJSON("", `{"handle":[{"handler":"quiet_headers"}]},`), want: ""},
+		"quiet_headers inside the site":         {adapted: reachJSON(`{"handle":[{"handler":"quiet_headers"}]},`, ""), want: ""},
+		"vars, map, log and tracing ahead":      {adapted: reachJSON(`{"handle":[{"handler":"vars"},{"handler":"map"},{"handler":"log_append"},{"handler":"tracing"},{"handler":"timeouts"},{"handler":"push"},{"handler":"encode"},{"handler":"request_body"}]},`, ""), want: ""},
 		// request_body: a set replaces every body; a positive max_size
 		// under the bundle's cap refuses a bundle the handler would
 		// take; either under a per-request matcher is "may". Read as
