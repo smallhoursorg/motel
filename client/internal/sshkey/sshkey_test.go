@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -304,7 +305,10 @@ func TestParsePublic(t *testing.T) {
 
 // fakeRun answers git and ssh-add as a test sets them.
 type fakeRun struct {
+	// top is git's top level; every <dir>/Caddyfile in it is a file git
+	// tracks, unless git cannot list them (listFails).
 	top       string
+	listFails bool
 	config    map[string]string
 	agent     string
 	agentErr  error
@@ -318,6 +322,17 @@ func (f *fakeRun) Output(_ context.Context, c local.Cmd) ([]byte, error) {
 			return nil, errors.New("not a git repository")
 		}
 		return []byte(f.top + "\n"), nil
+	case c.Name == "git" && slices.Contains(c.Args, "ls-files"):
+		if f.listFails {
+			return nil, errors.New("exit status 128")
+		}
+		found, err := filepath.Glob(filepath.Join(f.top, "*", "Caddyfile"))
+		var out strings.Builder
+		for _, p := range found {
+			rel, _ := filepath.Rel(f.top, p)
+			out.WriteString(filepath.ToSlash(rel) + "\n")
+		}
+		return []byte(out.String()), err
 	case c.Name == "git" && c.Args[0] == "config":
 		if v, ok := f.config[c.Args[2]]; ok {
 			return []byte(v + "\n"), nil
@@ -443,6 +458,29 @@ func TestResolveGitsKeyItself(t *testing.T) {
 	_, err = Resolve(context.Background(), Lookup{Getenv: func(string) string { return "" }, Home: home, Dir: filepath.Join(repo, testBox), Run: run})
 	if err == nil || !strings.Contains(err.Error(), "sshkey-of-no-such-file.pub (git's user.signingkey): open ") {
 		t.Errorf("a relative path beginning ssh with no hyphen: %v, want the file's error", err)
+	}
+}
+
+// TestResolveGitUnlisted: in a repository whose files git cannot list,
+// git's user.signingkey may or may not be the key here, so a git that
+// signs with one is refused, naming why and what to do, and no other
+// key stands in. A git that signs no commit with ssh names no key, and
+// the order goes on as outside a box repository.
+func TestResolveGitUnlisted(t *testing.T) {
+	home, repo := t.TempDir(), t.TempDir()
+	write(t, filepath.Join(repo, testBox, "Caddyfile"), "")
+	write(t, filepath.Join(home, "git.pub"), lineOf(newSigner(t, "ed25519"))+"\n")
+	dflt := lineOf(newSigner(t, "ed25519"))
+	write(t, filepath.Join(home, ".ssh", "id_ed25519.pub"), dflt+"\n")
+	run := &fakeRun{top: repo, listFails: true, config: map[string]string{"gpg.format": "ssh", "user.signingkey": filepath.Join(home, "git.pub")}}
+	l := Lookup{Getenv: func(string) string { return "" }, Home: home, Dir: filepath.Join(repo, testBox), Run: run}
+	_, err := Resolve(context.Background(), l)
+	if err == nil || err.Error() != "git could not list this repository's boxes (git ls-files: exit status 128), so motel cannot tell whether git's user.signingkey is your key here: name your key with --key or MOTEL_KEY" {
+		t.Errorf("git's key with the boxes unlisted: %v", err)
+	}
+	delete(run.config, "gpg.format")
+	if k, err := Resolve(context.Background(), l); err != nil || k.Source != SourceDefault || k.Public.Line() != dflt {
+		t.Errorf("no ssh signing, boxes unlisted: %+v, %v; want the default file", k, err)
 	}
 }
 

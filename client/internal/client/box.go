@@ -101,7 +101,8 @@ type BoxLookup struct {
 // ResolveBox finds the box a command asks: an app URL as <app>, then
 // --box, then MOTEL_BOX, then the host of MOTEL_URL, then the box
 // repository's directory: the box whose directory the shell is in, or
-// the only box of the repository at its top. No file of named boxes
+// the only box of the repository at its top, among the files git
+// tracks or would add (local.BoxFiles). No file of named boxes
 // exists: a box's name is short, and a file once written is one-way.
 func ResolveBox(ctx context.Context, l BoxLookup) (Box, error) {
 	if l.FromApp != nil {
@@ -117,7 +118,11 @@ func ResolveBox(ctx context.Context, l BoxLookup) (Box, error) {
 		box, _, err := parseHTTPS(v, "MOTEL_URL")
 		return box, err
 	}
-	if repo, ok := local.BoxRepo(ctx, l.Run, l.Dir); ok {
+	repo, ok, err := local.BoxRepo(ctx, l.Run, l.Dir)
+	if err != nil {
+		return Box{}, usagef("git could not list this repository's boxes (%s): name the box with --box or MOTEL_BOX", err.Error())
+	}
+	if ok {
 		switch {
 		case repo.Here != "":
 			return Box{Host: repo.Here}, nil

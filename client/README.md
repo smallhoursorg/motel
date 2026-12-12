@@ -366,7 +366,13 @@ exits 2.
 
 **Which box:** an app URL as `<app>`, else `--box`, `MOTEL_BOX`, the host
 of `MOTEL_URL`, or the box repository the shell is in (inside
-`<host>/`, or at its top when it holds one box). `--box` and `MOTEL_BOX`
+`<host>/`, or at its top when it holds one box). A box there is a
+`<host>/Caddyfile` at the repository's top among the files git tracks or
+would add, as `bin/check` and `signer add` list them: a directory git
+ignores is no box, one not yet committed is, and one whose Caddyfile is
+deleted in the working tree is not. Where git cannot list them, the
+command says so and stops (exit 2) rather than guess, both here and
+where the key would be git's `user.signingkey` (below). `--box` and `MOTEL_BOX`
 take the host name, and `:port` when it is not 443 (digits alone, read
 as a number from 1 to 65535, so `:08443` is `:8443` here and in a URL);
 the token is for the host, as with an app URL that names a port.

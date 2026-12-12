@@ -3,6 +3,7 @@ package local
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -25,40 +26,147 @@ func TestIsHostname(t *testing.T) {
 	}
 }
 
-// git that answers rev-parse with top.
-type gitTop string
+// gitTop is git in a repository at top, which tracks the files of
+// tracked and has untracked and ignored ones besides: it answers
+// rev-parse, and ls-files as git does for the flags it is given. A
+// listing that fails ends with failed, saying said.
+type gitTop struct {
+	top                         string
+	tracked, untracked, ignored []string
+	failed                      error
+	said                        string
+}
 
 func (g gitTop) Output(_ context.Context, c Cmd) ([]byte, error) {
-	if c.Name == "git" && c.Args[0] == "rev-parse" {
-		return []byte(string(g) + "\n"), nil
+	if c.Name != "git" {
+		return nil, exec.ErrNotFound
+	}
+	args := c.Args
+	if len(args) > 2 && args[0] == "-c" {
+		args = args[2:]
+	}
+	switch {
+	case args[0] == "rev-parse":
+		return []byte(g.top + "\n"), nil
+	case args[0] == "ls-files" && g.failed != nil:
+		if c.Stderr != nil {
+			_, _ = io.WriteString(c.Stderr, g.said)
+		}
+		return nil, g.failed
+	case args[0] == "ls-files":
+		var out []string
+		if slices.Contains(args, "--cached") {
+			out = append(out, g.tracked...)
+		}
+		if slices.Contains(args, "--others") {
+			out = append(out, g.untracked...)
+			if !slices.Contains(args, "--exclude-standard") {
+				out = append(out, g.ignored...)
+			}
+		}
+		return []byte(strings.Join(out, "\n") + "\n"), nil
 	}
 	return nil, errors.New("exit status 1")
+}
+
+// files writes an empty file at each path under top, and returns them.
+func files(t *testing.T, top string, paths ...string) []string {
+	t.Helper()
+	for _, p := range paths {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(top, p)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(top, p), nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return paths
+}
+
+func realTemp(t *testing.T) string {
+	t.Helper()
+	top, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return top
 }
 
 // A directory named without a dot is the repository's own, never a
 // box, whatever it holds.
 func TestBoxRepoNeedsADot(t *testing.T) {
-	top, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
+	top := realTemp(t)
+	tracked := files(t, top, "docs/Caddyfile", "packaging/Caddyfile", "deploy.example.com/Caddyfile")
+	repo, ok, err := BoxRepo(context.Background(), gitTop{top: top, tracked: tracked}, filepath.Join(top, "docs"))
+	if !ok || err != nil || !slices.Equal(repo.Boxes, []string{"deploy.example.com"}) || repo.Here != "" {
+		t.Fatalf("BoxRepo = %+v, %v, %v; want the one dotted box, and docs not a box", repo, ok, err)
+	}
+	if repo, ok, err := BoxRepo(context.Background(), gitTop{top: top, tracked: tracked[:2]}, top); ok || err != nil {
+		t.Fatalf("a repository whose only Caddyfiles are in docs/ and packaging/ is a box repository: %+v, %v", repo, err)
+	}
+}
+
+// The boxes are the files git tracks or would add: a directory git
+// ignores is no box, though it holds a Caddyfile, and one made and not
+// yet committed is. bin/check and signer add list them so.
+func TestBoxRepoIsWhatGitLists(t *testing.T) {
+	top := realTemp(t)
+	g := gitTop{top: top,
+		tracked:   files(t, top, "b.example.com/Caddyfile"),
+		untracked: files(t, top, "a.example.com/Caddyfile"),
+		ignored:   files(t, top, "old.example.com/Caddyfile"),
+	}
+	files(t, top, "old.example.com/apps/x")
+	for dir, here := range map[string]string{
+		top:                                           "",
+		filepath.Join(top, "a.example.com"):           "a.example.com",
+		filepath.Join(top, "old.example.com", "apps"): "",
+	} {
+		repo, ok, err := BoxRepo(context.Background(), g, dir)
+		if !ok || err != nil || !slices.Equal(repo.Boxes, []string{"a.example.com", "b.example.com"}) || repo.Here != here {
+			t.Errorf("from %s: %+v, %v, %v; want the tracked box and the new one, not the ignored one, here %q", dir, repo, ok, err, here)
+		}
+	}
+	// A repository whose only box git ignores is no box repository.
+	if repo, ok, err := BoxRepo(context.Background(), gitTop{top: top, ignored: g.ignored}, top); ok || err != nil {
+		t.Errorf("an ignored box makes a box repository: %+v, %v", repo, err)
+	}
+}
+
+// A Caddyfile git tracks and the working tree has deleted is on its
+// way out, as bin/check and signer add read it: not a box, and the
+// shell inside what is left of its directory is in no box.
+func TestBoxRepoDeletedHere(t *testing.T) {
+	top := realTemp(t)
+	g := gitTop{top: top, tracked: files(t, top, "a.example.com/Caddyfile", "gone.example.com/Caddyfile", "gone.example.com/apps/x")}
+	if err := os.Remove(filepath.Join(top, "gone.example.com", "Caddyfile")); err != nil {
 		t.Fatal(err)
 	}
-	for _, d := range []string{"docs", "packaging", "deploy.example.com"} {
-		if err := os.MkdirAll(filepath.Join(top, d), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(top, d, "Caddyfile"), nil, 0o644); err != nil {
-			t.Fatal(err)
-		}
+	repo, ok, err := BoxRepo(context.Background(), g, filepath.Join(top, "gone.example.com", "apps"))
+	if !ok || err != nil || !slices.Equal(repo.Boxes, []string{"a.example.com"}) || repo.Here != "" {
+		t.Fatalf("BoxRepo = %+v, %v, %v; want a.example.com alone, and no box here", repo, ok, err)
 	}
-	repo, ok := BoxRepo(context.Background(), gitTop(top), filepath.Join(top, "docs"))
-	if !ok || !slices.Equal(repo.Boxes, []string{"deploy.example.com"}) || repo.Here != "" {
-		t.Fatalf("BoxRepo = %+v, %v; want the one dotted box, and docs not a box", repo, ok)
+}
+
+// A repository git finds and cannot list is said, with git's words: it
+// may be a box repository, so it is neither one nor not one.
+func TestBoxRepoListingFails(t *testing.T) {
+	top := realTemp(t)
+	g := gitTop{top: top, tracked: files(t, top, "a.example.com/Caddyfile"), failed: errors.New("exit status 128"), said: "fatal: index file corrupt\n"}
+	repo, ok, err := BoxRepo(context.Background(), g, top)
+	if ok || err == nil || err.Error() != "git ls-files: exit status 128: fatal: index file corrupt" {
+		t.Fatalf("BoxRepo = %+v, %v, %v; want git's failure, said", repo, ok, err)
 	}
-	if err := os.RemoveAll(filepath.Join(top, "deploy.example.com")); err != nil {
-		t.Fatal(err)
-	}
-	if repo, ok := BoxRepo(context.Background(), gitTop(top), top); ok {
-		t.Fatalf("a repository whose only Caddyfiles are in docs/ and packaging/ is a box repository: %+v", repo)
+}
+
+// Boxes come by name, whatever git's order: a path sorts
+// a.example.com.au/ before a.example.com/.
+func TestBoxRepoByName(t *testing.T) {
+	top := realTemp(t)
+	g := gitTop{top: top, tracked: files(t, top, "a.example.com.au/Caddyfile", "a.example.com/Caddyfile")}
+	repo, ok, err := BoxRepo(context.Background(), g, top)
+	if !ok || err != nil || !slices.Equal(repo.Boxes, []string{"a.example.com", "a.example.com.au"}) {
+		t.Fatalf("BoxRepo = %+v, %v, %v", repo, ok, err)
 	}
 }
 
@@ -92,22 +200,14 @@ func TestExecFD3(t *testing.T) {
 // A box is a regular Caddyfile in a dotted directory, and the shell's
 // directory names it only from inside that directory.
 func TestBoxRepoHere(t *testing.T) {
-	top, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
+	top := realTemp(t)
+	if err := os.MkdirAll(filepath.Join(top, "dir.example.com", "Caddyfile"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for _, p := range []string{"a.example.com/apps", "dir.example.com/Caddyfile"} {
-		if err := os.MkdirAll(filepath.Join(top, p), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := os.WriteFile(filepath.Join(top, "a.example.com", "Caddyfile"), nil, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	outside, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
+	// dir.example.com/Caddyfile as git lists a tracked file the working
+	// tree has made a directory.
+	g := gitTop{top: top, tracked: append(files(t, top, "a.example.com/Caddyfile", "a.example.com/apps/x"), "dir.example.com/Caddyfile")}
+	outside := realTemp(t)
 	for dir, here := range map[string]string{
 		filepath.Join(top, "a.example.com", "apps"): "a.example.com",
 		filepath.Join(top, "a.example.com"):         "a.example.com",
@@ -115,9 +215,9 @@ func TestBoxRepoHere(t *testing.T) {
 		filepath.Join(top, "dir.example.com"):       "",
 		outside:                                     "",
 	} {
-		repo, ok := BoxRepo(context.Background(), gitTop(top), dir)
-		if !ok || !slices.Equal(repo.Boxes, []string{"a.example.com"}) || repo.Here != here {
-			t.Errorf("from %s: %+v, %v; want the one box, here %q (a Caddyfile that is a directory is no box)", dir, repo, ok, here)
+		repo, ok, err := BoxRepo(context.Background(), g, dir)
+		if !ok || err != nil || !slices.Equal(repo.Boxes, []string{"a.example.com"}) || repo.Here != here {
+			t.Errorf("from %s: %+v, %v, %v; want the one box, here %q (a Caddyfile that is a directory is no box)", dir, repo, ok, err, here)
 		}
 	}
 }

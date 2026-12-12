@@ -74,9 +74,14 @@ func Resolve(ctx context.Context, l Lookup) (Key, error) {
 	if v := l.Getenv("MOTEL_KEY"); v != "" {
 		return l.load(v, SourceEnv)
 	}
-	if _, ok := local.BoxRepo(ctx, l.Run, l.Dir); ok &&
+	if _, ok, err := local.BoxRepo(ctx, l.Run, l.Dir); (ok || err != nil) &&
 		local.GitConfig(ctx, l.Run, l.Dir, "gpg.format") == "ssh" {
 		if v := local.GitConfig(ctx, l.Run, l.Dir, "user.signingkey"); v != "" {
+			// git's key is the one only in a box repository, and another
+			// key, the next in the order, would be a guess.
+			if err != nil {
+				return Key{}, fmt.Errorf("git could not list this repository's boxes (%w), so motel cannot tell whether git's user.signingkey is your key here: name your key with --key or MOTEL_KEY", err)
+			}
 			// git also takes the key itself, as key::<line>, and still
 			// reads a value that begins "ssh-" as one (git-config,
 			// user.signingKey: "a raw key which begins with ssh- ... is

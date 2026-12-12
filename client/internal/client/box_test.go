@@ -3,20 +3,48 @@ package client
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/smallhoursorg/motel/client/internal/local"
 )
 
 // gitAt answers `git rev-parse --show-toplevel` with top, or as
-// outside a repository when top is empty.
+// outside a repository when top is empty, and lists every
+// <dir>/Caddyfile in top as a file git tracks.
 type gitAt string
 
 func (g gitAt) Output(_ context.Context, c local.Cmd) ([]byte, error) {
-	if c.Name == "git" && len(c.Args) > 0 && c.Args[0] == "rev-parse" && g != "" {
+	switch {
+	case c.Name != "git" || g == "":
+	case slices.Contains(c.Args, "rev-parse"):
 		return []byte(string(g) + "\n"), nil
+	case slices.Contains(c.Args, "ls-files"):
+		found, err := filepath.Glob(filepath.Join(string(g), "*", "Caddyfile"))
+		var out strings.Builder
+		for _, f := range found {
+			rel, _ := filepath.Rel(string(g), f)
+			out.WriteString(filepath.ToSlash(rel) + "\n")
+		}
+		return []byte(out.String()), err
+	}
+	return nil, errors.New("exit status 128")
+}
+
+// gitFailing is a repository at its string whose files git cannot
+// list.
+type gitFailing string
+
+func (g gitFailing) Output(_ context.Context, c local.Cmd) ([]byte, error) {
+	if c.Name == "git" && slices.Contains(c.Args, "rev-parse") {
+		return []byte(string(g) + "\n"), nil
+	}
+	if c.Stderr != nil {
+		_, _ = io.WriteString(c.Stderr, "fatal: index file corrupt\n")
 	}
 	return nil, errors.New("exit status 128")
 }
@@ -69,6 +97,8 @@ func TestResolveBox(t *testing.T) {
 		{"not two at the top", BoxLookup{Dir: two, Run: gitAt(two)}, nil, "", "this repository has 2 boxes (a.example.com, b.example.com): name one with --box, or run inside its directory"},
 		{"not from elsewhere in the repository", BoxLookup{Dir: filepath.Join(one, "docs"), Run: gitAt(one)}, nil, "", "name the box: --box deploy.example.com, MOTEL_BOX, or run inside the box repository"},
 		{"nothing names one", BoxLookup{Dir: one, Run: gitAt("")}, nil, "", "name the box: --box deploy.example.com, MOTEL_BOX, or run inside the box repository"},
+		{"nor a repository git cannot list", BoxLookup{Dir: one, Run: gitFailing(one)}, nil, "", "git could not list this repository's boxes (git ls-files: exit status 128: fatal: index file corrupt): name the box with --box or MOTEL_BOX"},
+		{"which --box passes by", BoxLookup{Flag: "flag.example.com", Dir: one, Run: gitFailing(one)}, nil, "flag.example.com", ""},
 		{"--box takes a name, and :port alone", BoxLookup{Flag: "deploy.example.com/blog"}, nil, "", `--box "deploy.example.com/blog" is not a box's name: give its host name, deploy.example.com, and :port when it is not 443`},
 		{"MOTEL_URL is https", BoxLookup{}, map[string]string{"MOTEL_URL": "http://url.example.com/blog"}, "", `MOTEL_URL "http://url.example.com/blog" is not an https:// URL, e.g. https://deploy.example.com/blog`},
 	}
