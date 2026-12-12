@@ -50,7 +50,7 @@ func (quietHeaders) ServeHTTP(w http.ResponseWriter, r *http.Request, next caddy
 	qw := &quietWriter{ResponseWriterWrapper: &caddyhttp.ResponseWriterWrapper{ResponseWriter: w}}
 	defer func() {
 		if !qw.wroteHeader {
-			quietFinal(w.Header())
+			quiet(w.Header())
 		}
 	}()
 	return next.ServeHTTP(qw, r)
@@ -90,7 +90,7 @@ func (w *quietWriter) WriteHeader(status int) {
 func (w *quietWriter) commit() {
 	if !w.wroteHeader {
 		w.wroteHeader = true
-		quietFinal(w.Header())
+		quiet(w.Header())
 	}
 }
 
@@ -116,30 +116,26 @@ func (w *quietWriter) FlushError() error {
 	return http.NewResponseController(w.ResponseWriter).Flush()
 }
 
-// souinStored are the headers Souin keeps a stored response's facts in
-// while it handles one (souin pkg/rfc/cache_status.go), in the form
-// http.Header holds them. It deletes them before it sends, but for the
-// 504 of its deadline, written while its upstream call may still be
-// setting them.
-var souinStored = [...]string{"X-Souin-Stored-Ttl", "X-Souin-Stored-Length", "X-Souin-Stored-Expiry"}
-
-// quietFinal is quiet for the headers of a final response, which no
-// handler reads again: it also drops Souin's stored-response headers.
-func quietFinal(h http.Header) {
-	quiet(h)
-	for _, name := range souinStored {
-		delete(h, name)
-	}
-}
-
 // quiet takes the software's own entries out of h, and returns the
-// values it changed as they were.
+// values it changed as they were. It writes to h only what it changes:
+// a map write when Souin has given up a request can meet one from the
+// upstream call it left running, which stops the process (README,
+// "Dependency policy", Accepted residuals).
 func quiet(h http.Header) http.Header {
 	var was http.Header
 	for _, f := range [...]struct {
 		name string
 		keep func(string) string
-	}{{"Via", keepVia}, {"Cache-Status", keepCacheStatus}} {
+	}{
+		{"Via", keepVia},
+		{"Cache-Status", keepCacheStatus},
+		// Souin keeps a stored response's facts in these while it
+		// handles one (souin pkg/rfc/cache_status.go), and deletes them
+		// before it sends, but for the 504 of its deadline.
+		{"X-Souin-Stored-Ttl", dropAll},
+		{"X-Souin-Stored-Length", dropAll},
+		{"X-Souin-Stored-Expiry", dropAll},
+	} {
 		vs, ok := h[f.name]
 		if !ok {
 			continue
@@ -242,3 +238,5 @@ var (
 	_ http.ResponseWriter         = (*quietWriter)(nil)
 	_ io.ReaderFrom               = (*quietWriter)(nil)
 )
+
+func dropAll(string) string { return "" }

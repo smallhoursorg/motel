@@ -226,24 +226,16 @@ func TestQuietWriterUnwraps(t *testing.T) {
 	}
 }
 
-// TestQuietFinal: a final response's headers also lose Souin's
-// stored-response headers.
-func TestQuietFinal(t *testing.T) {
-	h := http.Header{
-		"X-Souin-Stored-Ttl":    {"1m0s"},
-		"X-Souin-Stored-Length": {"3"},
-		"X-Souin-Stored-Expiry": {"2026-12-11T00:00:00Z"},
-		"Via":                   {"1.1 Caddy"},
-		"Content-Type":          {"text/plain"},
-	}
-	quietFinal(h)
+// TestQuietSouinStored: Souin's stored-response headers go, set as
+// Souin spells them (souin pkg/rfc/cache_status.go).
+func TestQuietSouinStored(t *testing.T) {
+	h := http.Header{"Content-Type": {"text/plain"}}
+	h.Set("X-Souin-Stored-TTL", "1m0s")
+	h.Set("X-Souin-Stored-Length", "3")
+	h.Set("X-Souin-Stored-Expiry", "2026-12-11T00:00:00Z")
+	quiet(h)
 	if want := (http.Header{"Content-Type": {"text/plain"}}); !reflect.DeepEqual(h, want) {
 		t.Errorf("got  %q\nwant %q", h, want)
-	}
-	for _, name := range souinStored {
-		if name != http.CanonicalHeaderKey(name) {
-			t.Errorf("%s is not as http.Header holds it, %s", name, http.CanonicalHeaderKey(name))
-		}
 	}
 }
 
