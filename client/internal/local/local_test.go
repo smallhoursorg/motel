@@ -28,13 +28,15 @@ func TestIsHostname(t *testing.T) {
 
 // gitTop is git in a repository at top, which tracks the files of
 // tracked and has untracked and ignored ones besides: it answers
-// rev-parse, and ls-files as git does for the flags it is given. A
-// listing that fails ends with failed, saying said.
+// rev-parse, and ls-files as git does for the flags and paths it is
+// given, noting the paths in asked. A listing that fails ends with
+// failed, saying said.
 type gitTop struct {
 	top                         string
 	tracked, untracked, ignored []string
 	failed                      error
 	said                        string
+	asked                       *[]string
 }
 
 func (g gitTop) Output(_ context.Context, c Cmd) ([]byte, error) {
@@ -45,28 +47,35 @@ func (g gitTop) Output(_ context.Context, c Cmd) ([]byte, error) {
 	if len(args) > 2 && args[0] == "-c" {
 		args = args[2:]
 	}
-	switch {
-	case args[0] == "rev-parse":
+	if args[0] == "rev-parse" {
 		return []byte(g.top + "\n"), nil
-	case args[0] == "ls-files" && g.failed != nil:
+	}
+	if args[0] != "ls-files" {
+		return nil, errors.New("exit status 1")
+	}
+	if g.asked != nil {
+		*g.asked = append(*g.asked, strings.Join(args, " "))
+	}
+	if g.failed != nil {
 		if c.Stderr != nil {
 			_, _ = io.WriteString(c.Stderr, g.said)
 		}
 		return nil, g.failed
-	case args[0] == "ls-files":
-		var out []string
-		if slices.Contains(args, "--cached") {
-			out = append(out, g.tracked...)
-		}
-		if slices.Contains(args, "--others") {
-			out = append(out, g.untracked...)
-			if !slices.Contains(args, "--exclude-standard") {
-				out = append(out, g.ignored...)
-			}
-		}
-		return []byte(strings.Join(out, "\n") + "\n"), nil
 	}
-	return nil, errors.New("exit status 1")
+	var listed []string
+	if slices.Contains(args, "--cached") {
+		listed = append(listed, g.tracked...)
+	}
+	if slices.Contains(args, "--others") {
+		listed = append(listed, g.untracked...)
+		if !slices.Contains(args, "--exclude-standard") {
+			listed = append(listed, g.ignored...)
+		}
+	}
+	if i := slices.Index(args, "--"); i >= 0 {
+		listed = slices.DeleteFunc(listed, func(f string) bool { return !slices.Contains(args[i+1:], f) })
+	}
+	return []byte(strings.Join(listed, "\n") + "\n"), nil
 }
 
 // files writes an empty file at each path under top, and returns them.
@@ -118,8 +127,8 @@ func TestBoxRepoIsWhatGitLists(t *testing.T) {
 	}
 	files(t, top, "old.example.com/apps/x")
 	for dir, here := range map[string]string{
-		top:                                           "",
-		filepath.Join(top, "a.example.com"):           "a.example.com",
+		top:                                 "",
+		filepath.Join(top, "a.example.com"): "a.example.com",
 		filepath.Join(top, "old.example.com", "apps"): "",
 	} {
 		repo, ok, err := BoxRepo(context.Background(), g, dir)
@@ -148,14 +157,50 @@ func TestBoxRepoDeletedHere(t *testing.T) {
 	}
 }
 
-// A repository git finds and cannot list is said, with git's words: it
-// may be a box repository, so it is neither one nor not one.
+// A repository git finds and whose boxes cannot be listed is said, with
+// git's words: it may be a box repository, so it is neither one nor not
+// one.
 func TestBoxRepoListingFails(t *testing.T) {
 	top := realTemp(t)
 	g := gitTop{top: top, tracked: files(t, top, "a.example.com/Caddyfile"), failed: errors.New("exit status 128"), said: "fatal: index file corrupt\n"}
 	repo, ok, err := BoxRepo(context.Background(), g, top)
 	if ok || err == nil || err.Error() != "git ls-files: exit status 128: fatal: index file corrupt" {
 		t.Fatalf("BoxRepo = %+v, %v, %v; want git's failure, said", repo, ok, err)
+	}
+	// A top level that cannot be read is said too.
+	g = gitTop{top: filepath.Join(top, "gone")}
+	if repo, ok, err := BoxRepo(context.Background(), g, top); ok || err == nil || !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("BoxRepo = %+v, %v, %v; want the top's error", repo, ok, err)
+	}
+}
+
+// git is asked of each dotted directory's Caddyfile at the top and of
+// nothing else, so it walks no other directory; with no such
+// directory it is not asked at all.
+func TestBoxRepoAsksOfTheCandidates(t *testing.T) {
+	top := realTemp(t)
+	var asked []string
+	g := gitTop{top: top, tracked: files(t, top, "a.example.com/Caddyfile", "docs/Caddyfile", "build/x/y/z"), asked: &asked}
+	files(t, top, "b.example.com/apps/x", "notes.example.com.txt")
+	if _, ok, err := BoxRepo(context.Background(), g, top); !ok || err != nil {
+		t.Fatalf("BoxRepo: %v, %v", ok, err)
+	}
+	want := "ls-files --cached --others --exclude-standard -- a.example.com/Caddyfile b.example.com/Caddyfile notes.example.com.txt/Caddyfile"
+	if !slices.Equal(asked, []string{want}) {
+		t.Errorf("git asked %q, want %q", asked, want)
+	}
+	asked = nil
+	if err := os.RemoveAll(filepath.Join(top, "a.example.com")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.RemoveAll(filepath.Join(top, "b.example.com")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(top, "notes.example.com.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, err := BoxRepo(context.Background(), g, top); ok || err != nil || asked != nil {
+		t.Errorf("no dotted directory: %v, %v, git asked %q", ok, err, asked)
 	}
 }
 

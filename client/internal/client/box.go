@@ -120,7 +120,7 @@ func ResolveBox(ctx context.Context, l BoxLookup) (Box, error) {
 	}
 	repo, ok, err := local.BoxRepo(ctx, l.Run, l.Dir)
 	if err != nil {
-		return Box{}, usagef("git could not list this repository's boxes (%s): name the box with --box or MOTEL_BOX", err.Error())
+		return Box{}, usagef("this repository's boxes could not be listed (%s): name the box with --box or MOTEL_BOX", err.Error())
 	}
 	if ok {
 		switch {
