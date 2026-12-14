@@ -217,6 +217,46 @@ type Engine struct {
 	// unasked: a status was never asked yet (next), so the apps screen
 	// fills before the watch reads each app's alerts.
 	unasked bool
+	// back: the box is not in front in a run of several (Back), and only
+	// whoami, the list and the watch's alerts are read, the alerts at a
+	// paused run's pace but under all (atPace), and the backups or rules
+	// a tab under all opens.
+	back, atPace bool
+	// heard is whether the box has answered any read; unheard, whether a
+	// read got no answer before it did.
+	heard, unheard bool
+}
+
+// Back says whether the box is at the back of a run of several boxes:
+// while it is, whoami, the apps list and the watch's reads alone are
+// read, the watch's at a paused run's pace, the person at the keys or
+// not: what the row of boxes marks and the run's bell rings for; and
+// its backups or rules while a tab under all opens them, the person at
+// the keys. Brought to the front, every read that came due meanwhile
+// is due, and the watch's are at their own pace again.
+func (e *Engine) Back(back bool, now time.Time) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.seen(now)
+	if e.back && !back && !e.idleAt(now) {
+		e.watchAtPace(now)
+	}
+	e.back = back
+	e.poke()
+}
+
+// AtPace says the run is under all, whose lists show every box's alerts:
+// at the back, the watch's reads go at the front's pace all the same,
+// and paused at a paused run's.
+func (e *Engine) AtPace(on bool, now time.Time) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.seen(now)
+	if on && !e.atPace && !e.idleAt(now) {
+		e.watchAtPace(now)
+	}
+	e.atPace = on
+	e.poke()
 }
 
 type entry struct {
@@ -641,16 +681,16 @@ func (e *Engine) watchApps(now time.Time) {
 // WatchApps: its status's, and never under AppWatchEvery; while
 // paused, never under PausedWatchEvery.
 func (e *Engine) appAlertsEvery() time.Duration {
-	if e.idleAt(e.latest) {
+	if e.idleAt(e.latest) || e.back && !e.atPace {
 		return max(PausedWatchEvery, e.background())
 	}
 	return max(AppWatchEvery, e.background())
 }
 
 // boxWatchEvery is a viewer of the box's watch's interval at now:
-// WatchEvery, PausedWatchEvery while paused.
+// WatchEvery, PausedWatchEvery while paused or at the back but under all.
 func (e *Engine) boxWatchEvery(now time.Time) time.Duration {
-	if e.idleAt(now) {
+	if e.idleAt(now) || e.back && !e.atPace {
 		return PausedWatchEvery
 	}
 	return WatchEvery
@@ -930,17 +970,31 @@ func (e *Engine) Touch(now time.Time) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.seen(now)
-	if e.idleAt(now) {
-		// Back from the pause: the box's alerts, and the open app's, at
-		// their own pace again.
-		for j, every := range map[Job]time.Duration{{Kind: KBoxAlerts}: WatchEvery, {Kind: KAlerts, App: e.alertsApp}: AlertsEvery} {
-			if en, ok := e.jobs[j]; ok && !en.held && en.misses == 0 && !en.answered.IsZero() {
-				en.due = minTime(en.due, en.answered.Add(every))
-			}
-		}
+	if e.idleAt(now) && (!e.back || e.atPace) {
+		e.watchAtPace(now)
 	}
 	e.touched = now
 	e.poke()
+}
+
+// watchAtPace is the end of a pause, or of a box's time at the back:
+// the box's alerts, the open app's, and each other watched app's at its
+// next place in the cycle of a run at its pace, at their own pace again.
+func (e *Engine) watchAtPace(now time.Time) {
+	for j, every := range map[Job]time.Duration{{Kind: KBoxAlerts}: WatchEvery, {Kind: KAlerts, App: e.alertsApp}: AlertsEvery} {
+		if en, ok := e.jobs[j]; ok && !en.held && en.misses == 0 && !en.answered.IsZero() {
+			en.due = minTime(en.due, en.answered.Add(every))
+		}
+	}
+	if e.watch != WatchApps {
+		return
+	}
+	every := max(AppWatchEvery, e.background())
+	for j, en := range e.jobs {
+		if j.Kind == KAlerts && j.App != e.alertsApp && !en.held && en.misses == 0 && !en.answered.IsZero() {
+			en.due = minTime(en.due, slot(en, now, every))
+		}
+	}
 }
 
 // Signing is a token being signed inside the read in flight (on), and
@@ -1030,7 +1084,15 @@ func (e *Engine) next(at time.Time, skip *Job) (Job, time.Time, bool) {
 	}
 	idle := e.idleAt(at)
 	for j, en := range e.jobs {
-		if idle && !e.watchJob(j) {
+		// Under all, the backups and rules tabs read each box's at the
+		// back while open, as one box's open tab does: not while paused.
+		open := !idle && (j.Kind == KBackups && e.backupsOpen || j.Kind == KBoxRules && e.boxRulesOpen)
+		if e.back && !e.watchJob(j) && j.Kind != KApps && !open {
+			// The watch's reads and the list, what the row shows of it,
+			// the person there or not.
+			continue
+		}
+		if idle && !e.back && !e.watchJob(j) {
 			// Paused: the watch's reads alone go on.
 			continue
 		}
@@ -1184,7 +1246,7 @@ func (e *Engine) Done(j Job, now time.Time, err error) Outcome {
 		// nothing of the box, and a run of no answer goes on; nor does a
 		// logs read's busy 503, which a starting moteld sends too
 		// (FailBusy).
-		e.none = nil
+		e.none, e.heard, e.unheard = nil, true, false
 		if e.misses > 0 {
 			// Back after a run of no answer, whatever the box said: whoami
 			// again, since the box may have been upgraded while it did not
@@ -1224,6 +1286,7 @@ func (e *Engine) Done(j Job, now time.Time, err error) Outcome {
 		return out
 	case NoAnswer:
 		en.misses++
+		e.unheard = !e.heard
 		if e.misses > 0 || e.none != nil && *e.none != j {
 			// The box answers nothing: every read backs off, by the reads
 			// in the run, none's among them.
@@ -1388,6 +1451,17 @@ type Health struct {
 	// waited WaitingAfter or longer and got no answer, none answered
 	// since, since that one began to. A wake from sleep starts it again.
 	Waiting time.Duration
+}
+
+// Silent says whether the box answered none of the last StaleAfter
+// reads or more, what the title bar says STALE for, or has answered no
+// read yet and one got no answer. Health is asked by the title bar
+// alone, since asking it says only once that the box is back after a
+// run of no answer; Silent may be asked of any box, as often as asked.
+func (e *Engine) Silent() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.misses >= StaleAfter || e.unheard
 }
 
 // Health is the engine's state at now.

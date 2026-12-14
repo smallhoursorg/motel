@@ -1,0 +1,24 @@
+✖ 3 on 2 boxes; ? · motel · all · 6 boxes                    4 of 6 boxes answer
+[all]  dev ▲  prod ✖  shop ▲  staging ✖  old ✖  legacy                    ←→ box
+[1 boxes]  2 apps  3 alerts ✖3?  4 backups  5 rules  6 me
+                             6 boxes · 5 need a look · 1 not known · worst first
+  BOX                 STATE         APPS LOOK ALERTS AGE RELEASE YOU
+✖ staging.example.com refused (401) —    —    —      —   —       —
+✖ old.example.com     no answer     —    —    —      —   —       —
+✖ prod.example.com    live          12   3    ✖ 2    0s  v0.7.0  viewer of the…
+▲ dev.example.com     live          3    0    ▲ 1    0s  v0.8.2  viewer of the…
+▲ shop.example.com    live          1    1    none   0s  v0.8.1  viewer of shop
+  legacy.example.com  live          2    ?    none   0s  v0.5.0  viewer of the…
+
+
+
+
+
+
+
+
+
+
+
+
+enter that box  ↑↓ move  c cmd  y json  ? more  q quit

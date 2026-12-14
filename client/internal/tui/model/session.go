@@ -96,6 +96,14 @@ type Session struct {
 	// latest is the latest time the session was given: one before it is
 	// the wall clock set back (seen).
 	latest time.Time
+	// looked is what the list's summaries give its apps (appsLook), and
+	// the list it was read from.
+	looked struct {
+		of    *Got[[]string]
+		apps  Mark
+		n     int
+		known bool
+	}
 }
 
 // Key is the key the session signs with, as this side knows it.
