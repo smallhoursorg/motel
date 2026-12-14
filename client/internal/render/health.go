@@ -42,3 +42,14 @@ func WriteHealth(w io.Writer, h Health) error {
 	p.line("%s", HealthClaim)
 	return p.err
 }
+
+// WriteRelease writes the client's line on the latest release, cut at
+// LineMax as a box's value is; "" writes nothing.
+func WriteRelease(w io.Writer, line string) error {
+	if line == "" {
+		return nil
+	}
+	p := &printer{w: w}
+	p.line("%s", capped(termtext.From(line)))
+	return p.err
+}
