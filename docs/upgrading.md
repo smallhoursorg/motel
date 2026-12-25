@@ -400,6 +400,24 @@ There is no APT repository yet, so nothing upgrades moteld behind
 your back; the hosted repository on the [roadmap](../README.md#roadmap) is what
 will change that.
 
+## An app with channels of its own: what fires can be told again
+
+The first release with #629 (before it, a reload that dropped an app
+could lose the operator a `[RESOLVED]`) gives new Alertmanager routes
+to the alerts of an app with a channel of its own (a `bind` line for
+an identity the app trusts), and Alertmanager's log of what it has
+sent is kept by route.
+So at the first restart onto it, on a box with such an app:
+
+- an alert of that app's that fires, or a one-shot of its last five
+  minutes (a failed deploy, say), can be sent once more to its
+  channels, the operator's and the app's own;
+- the `[RESOLVED]` of one that ended in the minute before may not
+  arrive.
+
+`motel monitor alerts` shows what stands. Going back to an earlier
+release can repeat messages the same way.
+
 ## A refusal is Go's plain not-found
 
 From the first release with #556, either webhook answers every request
