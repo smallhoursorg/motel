@@ -416,7 +416,7 @@ So at the first restart onto it, on a box with such an app:
   arrive.
 
 `motel monitor alerts` shows what stands. Going back to an earlier
-release can repeat messages the same way.
+release can do both again.
 
 ## A refusal is Go's plain not-found
 
