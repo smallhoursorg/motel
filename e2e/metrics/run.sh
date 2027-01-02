@@ -75,6 +75,22 @@ held() {
 	[ "$1" != 0 ] && inns ss -ltnpH 2>/dev/null | grep '127.0.0.1:9093 ' | grep -q "pid=$1," \
 		&& ss -lxpH 2>/dev/null | grep -F "$AMS " | grep -q "pid=$1,"
 }
+# stop_unit <unit>: stopped by hand while moteld runs. moteld's push,
+# every 30 s, reads Alertmanager over am.sock and then writes to vm.sock:
+# either connection starts the namespace and the store, and systemd
+# cancels a stop of them still under way (the unit never stops, and
+# systemctl exits 1). The next push is 30 s off, so a second later the
+# stop goes through. Only a canceled one is tried again.
+stop_unit() {
+	tries=1
+	until err=$(systemctl stop "$1" 2>&1); do
+		case "$err" in *canceled*) ;; *) tries=5 ;; esac
+		[ "$tries" -ge 5 ] && { fail "fixture: $1 would not stop: $err"; return 1; }
+		echo "NOTE: the stop of $1 was canceled by a start: trying again"
+		tries=$((tries + 1))
+		sleep 1
+	done
+}
 PROXY=http://localhost:8080
 # vmalert re-reads a new rules.yml within RELOAD_WAIT: its 5 s
 # -configCheckInterval, where a minute's would mostly miss it.
@@ -590,7 +606,7 @@ echo "=== metrics 4a: the store stopped by hand comes back with vmalert ==="
 # motel's next push connects to the socket, whose proxy starts the store
 # again; the store's start brings vmalert back with it (its drop-in's
 # ExecStartPost=).
-systemctl stop victoria-metrics
+stop_unit victoria-metrics
 systemctl is-active -q motel-vmalert && fail "vmalert still runs with the store stopped" || pass "stopping the store stops vmalert"
 i=0
 until systemctl is-active -q victoria-metrics && systemctl is-active -q motel-vmalert; do
@@ -718,7 +734,7 @@ a=$(wait_result am-up-restart "(timestamp(up{job=\"alertmanager\"}) > $r_at) and
 # The proxy's socket this replaced stayed down here, so vmalert's posts
 # and the store's scrape of Alertmanager went nowhere.
 t0=$(date +%s)
-systemctl stop motel-metrics-netns
+stop_unit motel-metrics-netns
 ! systemctl is-active -q prometheus-alertmanager && ! systemctl is-active -q motel-am-metrics.socket && systemctl is-active -q motel-am.socket \
 	&& pass "a stop of the namespace stops Alertmanager and its socket there; am.sock listens on" \
 	|| fail "after a stop of the namespace: $(systemctl is-active prometheus-alertmanager motel-am-metrics.socket motel-am.socket | tr '\n' ' ')"
@@ -738,7 +754,7 @@ NSD=/etc/systemd/system/motel-metrics-netns.service.d
 mkdir -p "$NSD"
 printf '[Service]\nExecStartPre=/bin/false\n' >"$NSD/99-e2e-fail.conf"
 systemctl daemon-reload
-systemctl stop motel-metrics-netns
+stop_unit motel-metrics-netns
 amready # what motel's next post or read does
 sleep 1
 systemctl is-active -q prometheus-alertmanager && ! systemctl is-active -q motel-am-metrics.socket && ! systemctl is-active -q motel-metrics-netns && amready \
